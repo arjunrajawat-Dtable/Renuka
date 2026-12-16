@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Tasks · Sri Renuka Gold</title>
+  <?!= include('Styles') ?>
+</head>
+<body>
+<?!= include('Nav') ?>
+<main class="wrap">
+
+  <section class="hcard">
+    <div>
+      <span class="kicker" id="kicker"></span>
+      <h1 id="greet"></h1>
+      <p class="sub" id="sub"></p>
+    </div>
+    <div class="ring">
+      <svg viewBox="0 0 100 100">
+        <circle class="rt" cx="50" cy="50" r="44"/>
+        <circle class="rf" id="ringFg" cx="50" cy="50" r="44" stroke-dasharray="276.46" stroke-dashoffset="276.46"/>
+      </svg>
+      <div class="ring-val"><div><span id="ringPct">—</span><small>Open</small></div></div>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div class="stat"><span>Open tasks</span><i class="stat-ic tone-maroon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></i><b id="sTotal">0</b></div>
+    <div class="stat"><span>Due today</span><i class="stat-ic tone-gold" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></i><b id="sToday">0</b></div>
+    <div class="stat bad"><span>Overdue</span><i class="stat-ic tone-red" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></i><b id="sOver">0</b></div>
+    <div class="stat"><span>Revisions used</span><i class="stat-ic tone-plum" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></i><b id="sRev">0</b></div>
+  </section>
+
+  <!-- Admin (Admin View) and TL see more than their own tasks: filter by doer and task (DL-04) -->
+  <section class="toolbar" id="dFilters">
+    <select class="field" id="fName" hidden><option value="">Everyone</option></select>
+    <select class="field" id="fTask" hidden><option value="">All tasks</option></select>
+    <input class="field" type="date" id="fFrom" title="Planned from">
+    <input class="field" type="date" id="fTo" title="Planned to">
+    <label class="hint" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="fPast"> Past due only</label>
+    <button class="btn btn-ghost btn-sm" id="btnReset" type="button">Reset</button>
+  </section>
+
+  <section class="panel">
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Task ID</th><th>Task</th><th>Assigned by</th><th>Planned</th>
+            <th>Revisions</th><th>Proof</th><th>Docs</th><th>Remarks</th><th style="text-align:right">Action</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<footer class="app-foot"><em>Sri Renuka Gold</em>Delegation System</footer>
+
+<!-- Reschedule / Complete -->
+<div class="modal" id="actModal">
+  <div class="mbox">
+    <div class="mhead"><h3 id="actTitle">Task</h3><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="mbody">
+      <div class="info" id="actInfo"></div>
+      <div class="info" id="actNote" hidden></div>
+      <label class="f" id="dateWrap"><span id="actDateLabel">New date and time *</span><input type="datetime-local" id="actDate"></label>
+      <div class="hint" id="actHint" hidden></div>
+      <label class="f" id="reasonWrap"><span>Reason (required if moved to another week)</span><textarea id="actReason" rows="2"></textarea></label>
+      <label class="f"><span>Proof or attachment (required if proof is needed for completion)</span><input type="file" id="actFiles" multiple></label>
+      <label class="f"><span>Or upload a folder</span><input type="file" id="actFolder" webkitdirectory directory multiple></label>
+      <div class="hint">Up to 25 MB per file and 60 MB in total.</div>
+      <div class="hint" id="actUpload" hidden></div>
+      <div class="err" id="actErr" hidden></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn btn-ghost" data-close type="button">Cancel</button>
+      <button class="btn btn-primary" id="actSave" type="button">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Remarks and history (read only) -->
+<div class="modal" id="viewModal">
+  <div class="mbox">
+    <div class="mhead"><h3 id="vTitle">Remarks</h3><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="mbody">
+      <div class="rblock"><b>Reason and history</b><div id="vReason"></div></div>
+      <div class="rblock"><b>Task history</b><div id="vLog"></div></div>
+      <div class="rblock"><b>MD remarks</b><div id="vMd"></div></div>
+      <div class="rblock"><b>EA remarks</b><div id="vEa"></div></div>
+    </div>
+    <div class="mfoot"><button class="btn btn-ghost" data-close type="button">Close</button></div>
+  </div>
+</div>
+
+<script>
+let rows = [];
+let cur = null;
+let mode = '';
+let scope = 'Doer';
+const flt = { name: '', task: '', from: '', to: '', pastDue: false };
+
+/* ================= HISTORY FORMAT ================= */
+// Log line: "dd/MM/yyyy, HH:mm | TYPE | message"
+function logHtml(text) {
+  const items = lines(text);
+  if (!items.length) return '<div class="muted">No history yet.</div>';
+  return items.map(l => {
+    const p = l.split(' | ');
+    const when = p[0] || '';
+    const type = p[1] || '';
+    const msg = p.slice(2).join(' | ');
+    return '<div class="remark"><b>' + esc(type) + '</b> <span class="muted">· ' + esc(when) + '</span><br>' + esc(msg) + '</div>';
+  }).join('');
+}
+
+function fillSelect(sel, list, allText, value) {
+  sel.innerHTML = '<option value="">' + esc(allText) + '</option>' +
+    list.map(n => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('');
+  sel.value = list.indexOf(value) > -1 ? value : '';
+}
+
+async function load() {
+  try {
+    const res = await api('listMyTasks', flt);
+    rows = res.rows;
+    scope = res.scope || 'Doer';
+    const s = res.summary;
+    $('sTotal').textContent = s.total;
+    $('sToday').textContent = s.today;
+    $('sOver').textContent = s.overdue;
+    $('sRev').textContent = s.revisions;
+    $('sub').textContent = s.overdue
+      ? (scope === 'Doer' ? 'You have ' : 'In view: ') + s.total + ' open tasks and ' + s.overdue + ' overdue.'
+      : (scope === 'Doer' ? 'You have ' : 'In view: ') + s.total + ' open tasks.';
+    $('fName').hidden = scope === 'Doer';
+    $('fTask').hidden = scope === 'Doer';
+    if (scope !== 'Doer') {
+      fillSelect($('fName'), res.options.names, 'Everyone', flt.name);
+      fillSelect($('fTask'), res.options.tasks, 'All tasks', flt.task);
+    }
+    $('tbody').innerHTML = rows.length
+      ? rows.map(rowHtml).join('')
+      : '<tr><td colspan="9"><div class="empty"><h4>All clear</h4><p>There are no open tasks right now.</p></div></td></tr>';
+  } catch (e) { toast(e.message, true); }
+}
+
+// Actions only on Pending tasks. Approval Waiting shows status only.
+function rowHtml(o) {
+  const st = String(o.status || '').toLowerCase();
+  const over = o.plannedMs && sod(new Date(o.plannedMs)) < sod(new Date());
+  const rail = over ? 'st-over' : 'st-pending';
+  const remCount = lines(o.md).length + lines(o.ea).length + lines(o.reason).length;
+  const setDate = !o.plannedMs;
+
+  const action = st === 'approval waiting'
+    ? '<span class="pill p-warn">Awaiting approval</span>'
+    : '<button class="btn btn-ghost btn-sm" data-act="resch" data-id="' + esc(o.id) + '">' + (setDate ? 'Set date' : 'Reschedule') + '</button>' +
+      '<button class="btn btn-primary btn-sm" data-act="done" data-id="' + esc(o.id) + '">Complete</button>';
+
+  // Admin / TL views list other people's tasks too: show whose task it is
+  const who = sameName(o.assignedTo, ME.name) ? '' : '<span class="chain">→ ' + esc(o.assignedTo) + '</span>';
+
+  return '<tr class="' + rail + '">' +
+    '<td><span class="tid">' + esc(o.id) + '</span></td>' +
+    '<td class="task"><b>' + esc(o.task) + '</b>' + who + '</td>' +
+    '<td>' + esc(o.assignedBy) + '</td>' +
+    '<td class="num">' + esc(o.planned || '—') +
+      (over && st !== 'approval waiting' ? ' <span class="pill p-bad">Overdue</span>' : '') + '</td>' +
+    '<td class="num">' + (o.revisions || 0) + '/2</td>' +
+    '<td>' + (/yes/i.test(o.proofReq) ? '<span class="pill p-warn">Required</span>' : '<span class="pill p-muted">Optional</span>') + '</td>' +
+    '<td class="docs">' + docLinks(o) + '</td>' +
+    '<td><button class="rem" data-act="view" data-id="' + esc(o.id) + '">View' +
+      (remCount ? ' <span class="cnt">' + remCount + '</span>' : '') + '</button></td>' +
+    '<td><div class="act">' + action + '</div></td>' +
+    '</tr>';
+}
+
+function mondayOf(d) {
+  const x = sod(d);
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+
+// Live hint for the chosen date (DL-18): same week = revision, other week = shift with a reason
+function updateDateHint() {
+  const hint = $('actHint');
+  const v = $('actDate').value;
+  if (mode !== 'resch' || !v || !cur || !cur.plannedMs) { hint.hidden = true; return; }
+  const sel = new Date(v);
+  const same = mondayOf(sel).getTime() === mondayOf(new Date(cur.plannedMs)).getTime();
+  hint.hidden = false;
+  hint.textContent = same
+    ? 'Same week: this counts as revision ' + Math.min((cur.revisions || 0) + 1, 2) + ' of 2.'
+    : 'Different week: a reason is required. This task will be closed as Shifted and a new task is created.';
+}
+
+function openAct(o, m) {
+  cur = o;
+  mode = m;
+  const planned = o.plannedMs ? new Date(o.plannedMs) : null;
+  const setDate = m === 'resch' && !planned;
+  $('actTitle').textContent = (m === 'resch' ? (setDate ? 'Set date · ' : 'Reschedule · ') : 'Mark complete · ') + o.id;
+  $('actDateLabel').textContent = setDate ? 'Date and time *' : 'New date and time *';
+  $('actInfo').textContent = o.task;
+  $('actErr').hidden = true;
+  $('actUpload').hidden = true;
+  $('actHint').hidden = true;
+  $('actFiles').value = '';
+  $('actFolder').value = '';
+  $('actReason').value = '';
+  $('dateWrap').hidden = m !== 'resch';
+  $('reasonWrap').hidden = m !== 'resch';
+  const note = $('actNote');
+  if (m === 'resch') {
+    const today = sod(new Date());
+    const base = planned && sod(planned) > today ? sod(planned) : today;
+    $('actDate').min = localInput(o.revisions >= 2 ? nextMonday(base) : base);
+    $('actDate').value = '';
+    note.hidden = false;
+    note.textContent = setDate
+      ? 'This task has no date yet. Choose the date you will finish it.'
+      : 'Revisions used: ' + o.revisions + ' of 2.' +
+        (o.revisions >= 2 ? ' Only the next week or later is allowed now.' : '') +
+        ' Moving to another week needs a reason, and it is saved in the task history.';
+  } else {
+    const need = /yes/i.test(o.proofReq);
+    note.hidden = false;
+    note.textContent = need
+      ? 'Proof is required for this task. Attach a file or a folder to complete it.'
+      : 'Proof is optional for this task.';
+  }
+  $('actSave').textContent = m === 'resch' ? (setDate ? 'Set date' : 'Save new date') : 'Send for approval';
+  openM('actModal');
+}
+
+function setUploadText(t) {
+  $('actUpload').hidden = !t;
+  $('actUpload').textContent = t;
+}
+
+async function saveAct() {
+  $('actErr').hidden = true;
+  const btn = $('actSave');
+  btn.disabled = true;
+  try {
+    const items = pickFiles([$('actFiles'), $('actFolder')]);
+    if (mode === 'resch') {
+      const v = $('actDate').value;
+      if (!v) throw new Error('Choose a date.');
+      const links = await uploadPicked(items, cur.id, setUploadText);
+      const r = await api('rescheduleTask', cur.id, fromLocalInput(v), $('actReason').value.trim(), links);
+      toast(r.message);
+    } else {
+      if (/yes/i.test(cur.proofReq) && !items.length && !cur.proof) {
+        throw new Error('Attach proof to complete this task.');
+      }
+      if (cur.plannedMs && sod(new Date(cur.plannedMs)) < sod(new Date())) {
+        throw new Error('This task date has passed. Reschedule it first, then complete it.');
+      }
+      const links = await uploadPicked(items, cur.id, setUploadText);
+      const r = await api('completeTask', cur.id, links);
+      toast(r.message);
+    }
+    closeM('actModal');
+    load();
+  } catch (e) { setUploadText(''); showErr('actErr', e.message); }
+  finally { btn.disabled = false; }
+}
+
+function openView(o) {
+  $('vTitle').textContent = 'Remarks · ' + o.id;
+  const list = t => lines(t).map(l => '<div class="remark">' + esc(l) + '</div>').join('') || '<div class="muted">None yet.</div>';
+  $('vReason').innerHTML = list(o.reason);
+  $('vLog').innerHTML = logHtml(o.log);
+  $('vMd').innerHTML = list(o.md);
+  $('vEa').innerHTML = list(o.ea);
+  openM('viewModal');
+}
+
+function init() {
+  initShell('doer');
+  $('kicker').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase();
+  $('greet').textContent = greet() + ', ' + (ME.name || '').split(' ')[0];
+  $('actSave').onclick = saveAct;
+  $('actDate').addEventListener('input', updateDateHint);
+  $('actDate').addEventListener('change', updateDateHint);
+  $('fName').onchange = () => { flt.name = $('fName').value; load(); };
+  $('fTask').onchange = () => { flt.task = $('fTask').value; load(); };
+  $('fFrom').onchange = () => { flt.from = $('fFrom').value; load(); };
+  $('fTo').onchange = () => { flt.to = $('fTo').value; load(); };
+  $('fPast').onchange = () => { flt.pastDue = $('fPast').checked; load(); };
+  $('btnReset').onclick = () => {
+    flt.name = ''; flt.task = ''; flt.from = ''; flt.to = ''; flt.pastDue = false;
+    $('fFrom').value = ''; $('fTo').value = ''; $('fPast').checked = false;
+    load();
+  };
+  $('tbody').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const o = rows.find(r => r.id === b.dataset.id);
+    if (!o) return;
+    if (b.dataset.act === 'view') openView(o);
+    if (b.dataset.act === 'resch') openAct(o, 'resch');
+    if (b.dataset.act === 'done') openAct(o, 'done');
+  });
+  load();
+}
+init();
+</script>
+</body>
+</html>

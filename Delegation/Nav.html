@@ -1,0 +1,366 @@
+<div id="appData" hidden data-base="<?= baseUrl() ?>" data-me="<?= meJson() ?>" data-embedded="<?= embedFlag() ?>" data-st="<?= sessionToken() ?>"></div>
+
+<!-- Aurora backdrop behind the glass surfaces (visual only, same as the IMS) -->
+<div class="lg-stage" aria-hidden="true">
+  <div class="lg-stage-inner">
+    <div class="lg-aurora a1"></div>
+    <div class="lg-aurora a2"></div>
+    <div class="lg-aurora a3"></div>
+    <div class="lg-aurora a4"></div>
+  </div>
+  <div class="lg-grain"></div>
+</div>
+
+<header class="topbar" id="topbar">
+  <div>
+    <img class="brand-logo" data-brand-logo alt="Sri Renuka Gold logo" hidden>
+    <div class="brand-name">Sri Renuka Gold</div>
+    <div class="brand-sub">Delegation</div>
+  </div>
+  <nav class="nav" id="navLinks"></nav>
+  <div class="nav-right">
+    <select id="viewSwitch" class="view-switch" hidden>
+      <option value="admin">Admin View</option>
+      <option value="doer">Doer View</option>
+    </select>
+    <div class="me">
+      <div class="avatar" id="uAvatar">·</div>
+      <div>
+        <div class="me-name" id="uName"></div>
+        <div class="me-role" id="uRole"></div>
+      </div>
+    </div>
+    <a class="btn btn-ghost btn-sm" id="btnLogout" href="#">Logout</a>
+  </div>
+</header>
+<div class="toasts" id="toasts"></div>
+
+<script>
+/* ================= BRAND LOGO =================
+   Shows the client's logo (server getBrandLogo, read from Drive) in every [data-brand-logo] image.
+   The logo is kept in the browser so the next visit shows it at once. Display only. */
+(function loadBrandLogo() {
+  var KEY = 'srg_brand_logo';
+  function show(uri) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-brand-logo]'), function (img) {
+      img.src = uri;
+      img.hidden = false;
+    });
+    document.documentElement.classList.add('has-brand-logo');
+  }
+  var cached = '';
+  try { cached = localStorage.getItem(KEY) || ''; } catch (e) { cached = ''; }
+  if (cached.indexOf('data:image/') === 0) show(cached);
+  if (!window.google || !google.script || !google.script.run) return;
+  google.script.run
+    .withSuccessHandler(function (uri) {
+      if (!uri || String(uri).indexOf('data:image/') !== 0 || uri === cached) return;
+      try { localStorage.setItem(KEY, uri); } catch (e) { /* storage full or blocked */ }
+      show(uri);
+    })
+    .withFailureHandler(function () { /* keep the text brand */ })
+    .getBrandLogo();
+})();
+
+/* ================= SESSION ================= */
+const APP_DATA = document.getElementById('appData');
+const BASE = (APP_DATA && APP_DATA.dataset.base) || '';
+// Set by the server only when the page was opened from the hub token
+const EMBEDDED = !!(APP_DATA && APP_DATA.dataset.embedded === '1');
+
+const ME = (function () {
+  try {
+    return JSON.parse((APP_DATA && APP_DATA.dataset.me) || 'null') || {};
+  } catch (e) {
+    console.error('Session parse failed', e);
+    return {};
+  }
+})();
+
+// Session token of this browser (DL-27). Sent with every server call and every page link.
+const TOKEN = (APP_DATA && APP_DATA.dataset.st) || '';
+
+document.body.classList.toggle('embedded', EMBEDDED);
+document.getElementById('btnLogout').href = BASE + '?page=logout&st=' + encodeURIComponent(TOKEN);
+document.getElementById('btnLogout').target = '_top';
+
+/* URL of a page of this app, with the session token */
+function pageUrl(page, extra) {
+  return BASE + '?page=' + encodeURIComponent(page) + '&st=' + encodeURIComponent(TOKEN) + (extra || '');
+}
+
+/* Inside the Central Dashboard: ask the hub to load the page in this tab (DL-28) */
+function hubNav(url) {
+  const i = String(url).indexOf('?');
+  const query = i > -1 ? String(url).slice(i) : '';
+  let w = window.parent, n = 0;
+  while (w && n < 6) {
+    try { w.postMessage({ type: 'hubNav', query: query }, '*'); } catch (e) { /* ignore */ }
+    if (w === window.top) break;
+    w = w.parent;
+    n++;
+  }
+}
+
+/* Opens another page: through the hub when embedded, else in the top window */
+function goTop(url) {
+  if (EMBEDDED) { hubNav(url); return; }
+  try { window.top.location.href = url; } catch (e) { window.location.href = url; }
+}
+
+/* Embedded: page links go through the hub instead of loading inside the app frame */
+document.addEventListener('click', e => {
+  if (!EMBEDDED) return;
+  const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+  if (!a) return;
+  const h = a.getAttribute('href') || '';
+  if (!/[?&]page=/i.test(h) || /[?&]page=logout/i.test(h)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  hubNav(h);
+}, true);
+if (EMBEDDED) document.getElementById('btnLogout').hidden = true;
+
+/* Visual only: the top bar condenses after scrolling (IMS behaviour) */
+(function () {
+  const bar = document.getElementById('topbar');
+  if (!bar) return;
+  const onScroll = () => bar.classList.toggle('is-scrolled', window.scrollY > 12);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+})();
+
+/* ================= DOM & FORMAT ================= */
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+
+function esc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function nk(s) { return String(s || '').toLowerCase().replace(/[\s.\-_,]+/g, ''); }
+function sameName(a, b) { return !!nk(a) && nk(a) === nk(b); }
+
+/* ================= SERVER CALLS ================= */
+function call(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(err => reject(new Error((err && err.message) || String(err))))
+      .rpc(TOKEN, fn, args);
+  });
+}
+
+async function api(fn, ...args) {
+  try {
+    return await call(fn, ...args);
+  } catch (e) {
+    if (/Session expired/i.test(e.message)) goTop(BASE);
+    throw e;
+  }
+}
+
+/* ================= UI FEEDBACK ================= */
+function toast(msg, bad) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (bad ? ' bad' : '');
+  t.textContent = msg;
+  $('toasts').appendChild(t);
+  setTimeout(() => t.remove(), 3800);
+}
+
+function showErr(id, msg) {
+  const el = $(id);
+  el.textContent = msg;
+  el.hidden = false;
+}
+
+function openM(id) { $(id).classList.add('open'); }
+function closeM(id) { $(id).classList.remove('open'); }
+
+document.addEventListener('click', e => {
+  if (e.target.classList && e.target.classList.contains('modal')) e.target.classList.remove('open');
+  const c = e.target.closest ? e.target.closest('[data-close]') : null;
+  if (c) c.closest('.modal').classList.remove('open');
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal.open').forEach(m => m.classList.remove('open'));
+  }
+});
+
+/* ================= DATES ================= */
+function parseDT(v) {
+  if (!v) return null;
+  const m = String(v).trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!m) return null;
+  return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+}
+
+function fmtDT(d) {
+  return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' +
+    pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function sod(d) {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+function nextMonday(d) {
+  const x = sod(d);
+  x.setDate(x.getDate() + (((8 - x.getDay()) % 7) || 7));
+  return x;
+}
+
+function localInput(d) {
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+function fromLocalInput(v) { return v ? fmtDT(new Date(v)) : ''; }
+
+function greet() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
+}
+
+/* ================= TEXT & LINKS ================= */
+function lines(t) {
+  return String(t || '').split('\n').map(s => s.trim()).filter(Boolean);
+}
+
+function splitList(s) {
+  return String(s || '').split(',').map(x => x.trim()).filter(x => /^https?:/i.test(x));
+}
+
+function pri(p) {
+  return p ? '<span class="pill p-muted">' + esc(p) + '</span>' : '<span class="muted">—</span>';
+}
+
+function docLinks(o) {
+  const out = [];
+  if (/^https?:/i.test(o.voice || '')) {
+    out.push('<a class="doc" href="' + esc(o.voice) + '" target="_blank" rel="noopener">Voice</a>');
+  }
+  splitList(o.attachment).forEach((u, i) =>
+    out.push('<a class="doc" href="' + esc(u) + '" target="_blank" rel="noopener">File ' + (i + 1) + '</a>'));
+  splitList(o.proof).forEach((u, i) =>
+    out.push('<a class="doc" href="' + esc(u) + '" target="_blank" rel="noopener">Proof ' + (i + 1) + '</a>'));
+  return out.join('') || '<span class="muted">—</span>';
+}
+
+function stateBadge(o) {
+  const s = String(o.status || '').toLowerCase();
+  if (s === 'completed') return '<span class="pill p-ok">Completed</span>';
+  if (s === 'approval waiting') return '<span class="pill p-warn">Approval</span>';
+  if (s === 'rejected') return '<span class="pill p-bad">Rejected</span>';
+  if (s === 'shifted') return '<span class="pill p-muted">Shifted</span>';
+  const over = o.plannedMs && sod(new Date(o.plannedMs)) < sod(new Date());
+  return over ? '<span class="pill p-bad">Overdue</span>' : '<span class="pill p-warn">Pending</span>';
+}
+
+/* ================= FILES (DL-06) ================= */
+/* Files are uploaded one per server call: at most 25 MB per file and 60 MB in total.
+   A folder upload keeps its files together in one Drive folder "<taskId>_<folder>_<stamp>". */
+const MAX_FILE = 25 * 1024 * 1024;
+const MAX_TOTAL = 60 * 1024 * 1024;
+
+function fmtSize(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+  return (b / 1048576).toFixed(1) + ' MB';
+}
+
+/* Collects files from one or more <input type="file"> elements (a folder input keeps the folder name).
+   Throws when a file or the total is too large. Returns [{ file, rel, folder }]. */
+function pickFiles(inputs) {
+  const items = [];
+  const big = [];
+  (inputs || []).forEach(inp => {
+    if (!inp) return;
+    Array.from(inp.files || []).forEach(f => {
+      if (f.name.charAt(0) === '.') return;                         // hidden files such as .DS_Store
+      if (f.size > MAX_FILE) { big.push(f.name); return; }
+      const rel = f.webkitRelativePath || f.name;
+      const folder = f.webkitRelativePath ? f.webkitRelativePath.split('/')[0] : '';
+      if (items.some(p => p.rel === rel && p.file.size === f.size)) return;
+      items.push({ file: f, rel: rel, folder: folder });
+    });
+  });
+  if (big.length) throw new Error('Larger than 25 MB: ' + big.slice(0, 3).join(', ') + (big.length > 3 ? '…' : ''));
+  const total = items.reduce((s, p) => s + p.file.size, 0);
+  if (total > MAX_TOTAL) throw new Error('Total size is more than 60 MB (' + fmtSize(total) + '). Please remove some files.');
+  return items;
+}
+
+function readB64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(new Error('Could not read ' + file.name));
+    r.readAsDataURL(file);
+  });
+}
+
+/* Uploads the picked files one by one. Returns the Drive links (one link per uploaded folder).
+   onProgress(text) is optional. */
+async function uploadPicked(items, taskId, onProgress) {
+  const links = [];
+  const stamp = Date.now();
+  const base = String(taskId || 'Task').replace(/[\/\\]/g, '-');
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (onProgress) onProgress('Uploading ' + (i + 1) + ' of ' + items.length + ': ' + it.rel);
+    const data = await readB64(it.file);
+    const label = it.folder ? base + '_' + it.folder + '_' + stamp : '';
+    const name = it.folder ? it.rel.split('/').slice(1).join('__') : base + '_' + it.file.name;
+    let res;
+    try {
+      res = await api('uploadFile', name, data, it.file.type || 'application/octet-stream', label);
+    } catch (e) {
+      throw new Error('Upload failed for ' + it.rel + ': ' + e.message);
+    }
+    const link = it.folder ? res.folderUrl : res.fileUrl;
+    if (link && links.indexOf(link) < 0) links.push(link);
+  }
+  if (onProgress) onProgress('');
+  return links;
+}
+
+/* ================= SHELL (top bar) ================= */
+/* Tabs follow the ACTIVE role (ME.role), not the real role.
+   The view switch shows only for accounts with Doer + Admin access (ME.canSwitch). */
+function initShell(active) {
+  const role = ME.role || 'Doer';
+  $('uAvatar').textContent = (ME.name || '?').charAt(0).toUpperCase();
+  $('uName').textContent = ME.name || '';
+  $('uRole').textContent = role === 'Admin' ? 'Admin view' : (role === 'TL' ? 'TL view' : 'Doer view');
+
+  const links = [];
+  if (role === 'Admin' || role === 'TL') links.push(['index', 'Delegation']);
+  links.push(['doer', 'My Tasks']);
+  links.push(['scorecard', 'Score Card']);
+  if (role === 'Admin') links.push(['setting', 'Doer List']);
+
+  $('navLinks').innerHTML = links.map(l =>
+    '<a href="' + esc(pageUrl(l[0])) + '" target="_top" class="' + (l[0] === active ? 'on' : '') + '">' + l[1] + '</a>'
+  ).join('');
+
+  // Switch for "Doer + Admin" accounts (server decides: direct Admin login, or hub grant with tg = 1).
+  // Inside the hub the page change goes through hubNav.
+  if (ME.canSwitch) {
+    const s = $('viewSwitch');
+    s.hidden = false;
+    s.value = ME.viewMode === 'doer' ? 'doer' : 'admin';
+    s.onchange = () => {
+      const target = s.value === 'doer' ? 'doer' : 'index';
+      goTop(pageUrl(target, '&view=' + s.value));
+    };
+  }
+}
+</script>

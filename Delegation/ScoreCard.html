@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Score Card · Sri Renuka Gold</title>
+  <?!= include('Styles') ?>
+</head>
+<body>
+<?!= include('Nav') ?>
+<main class="wrap">
+
+  <section class="hcard">
+    <div>
+      <span class="kicker">Performance</span>
+      <h1>Score card</h1>
+      <p class="sub">Score = (completed on time + completed with delay) ÷ total tasks</p>
+    </div>
+  </section>
+
+  <section class="toolbar" style="margin-top:22px">
+    <select class="field" id="fName"><option value="">Everyone</option></select>
+    <select class="field" id="fType"><option value="">All task types</option></select>
+    <select class="field" id="fStatus">
+      <option value="">All statuses</option>
+      <option>Completed</option>
+      <option>Completed With Delay</option>
+      <option>Pending Overdue</option>
+      <option>Pending Within Limit</option>
+    </select>
+    <input class="field" type="date" id="fFrom" title="Planned from">
+    <input class="field" type="date" id="fTo" title="Planned to">
+    <button class="btn btn-ghost btn-sm" id="btnReset">Reset</button>
+  </section>
+
+  <h3 class="sec-title">Summary</h3>
+  <section class="panel">
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Total</th><th>Completed</th><th>With delay</th><th>Pending overdue</th><th>Pending within limit</th><th>Score</th></tr>
+        </thead>
+        <tbody id="sumBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <h3 class="sec-title">Task details</h3>
+  <section class="panel">
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Task</th><th>Task type</th><th>Planned</th><th>Actual</th><th>Task ID</th><th>Status</th></tr>
+        </thead>
+        <tbody id="detBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<footer class="app-foot"><em>Sri Renuka Gold</em>Delegation System</footer>
+
+<script>
+let all = [];
+
+async function load() {
+  try {
+    all = await api('getScoreCardRows');
+    const names = [...new Set(all.map(r => r.name))].sort();
+    const cur = $('fName').value;
+    $('fName').innerHTML = '<option value="">Everyone</option>' + names.map(n => '<option>' + esc(n) + '</option>').join('');
+    $('fName').value = cur;
+    const types = [...new Set(all.map(r => r.taskType).filter(Boolean))].sort();
+    const curType = $('fType').value;
+    $('fType').innerHTML = '<option value="">All task types</option>' + types.map(n => '<option>' + esc(n) + '</option>').join('');
+    $('fType').value = types.indexOf(curType) > -1 ? curType : '';
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+
+function inRange(raw) {
+  const from = $('fFrom').value, to = $('fTo').value;
+  if (!from && !to) return true;
+  const d = parseDT(raw);
+  if (!d) return false;
+  const x = sod(d).getTime();
+  if (from && x < sod(new Date(from + 'T00:00:00')).getTime()) return false;
+  if (to && x > sod(new Date(to + 'T00:00:00')).getTime()) return false;
+  return true;
+}
+
+function filtered() {
+  const n = $('fName').value, s = $('fStatus').value, t = $('fType').value;
+  return all.filter(r => (!n || r.name === n) && (!t || r.taskType === t) && (!s || r.status === s) && inRange(r.planned));
+}
+
+function summarise(rows) {
+  const m = {};
+  rows.forEach(r => {
+    const s = m[r.name] || (m[r.name] = { name: r.name, total: 0, ok: 0, late: 0, over: 0, within: 0 });
+    s.total++;
+    if (r.status === 'Completed') s.ok++;
+    else if (r.status === 'Completed With Delay') s.late++;
+    else if (r.status === 'Pending Overdue') s.over++;
+    else s.within++;
+  });
+  return Object.values(m).map(s => {
+    s.score = s.total ? Math.round((s.ok + s.late) / s.total * 1000) / 10 : 0;
+    return s;
+  }).sort((a, b) => b.score - a.score);
+}
+
+function render() {
+  const rows = filtered();
+  const sum = summarise(rows);
+  $('sumBody').innerHTML = sum.length ? sum.map(s => {
+    const col = s.score >= 75 ? 'var(--ok)' : (s.score >= 40 ? 'var(--warn)' : 'var(--bad)');
+    return '<tr><td><b>' + esc(s.name) + '</b></td><td class="num">' + s.total + '</td>' +
+      '<td class="num" style="color:var(--ok)">' + s.ok + '</td>' +
+      '<td class="num" style="color:var(--warn)">' + s.late + '</td>' +
+      '<td class="num" style="color:var(--bad)">' + s.over + '</td>' +
+      '<td class="num">' + s.within + '</td>' +
+      '<td><b style="font-family:var(--serif);font-size:20px;color:' + col + '">' + s.score + '%</b>' +
+      '<div class="muted" style="font-size:11px">' + (s.ok + s.late) + ' of ' + s.total + ' done</div></td></tr>';
+  }).join('') : '<tr><td colspan="7"><div class="empty"><h4>No data</h4><p>Nothing matches these filters.</p></div></td></tr>';
+
+  const pillFor = st => st === 'Completed' ? 'p-ok' : (st === 'Completed With Delay' ? 'p-warn' : (st === 'Pending Overdue' ? 'p-bad' : 'p-muted'));
+  $('detBody').innerHTML = rows.length ? rows.map(r =>
+    '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.task) + '</td><td>' + esc(r.taskType || '—') + '</td><td class="num">' + esc(r.planned) + '</td>' +
+    '<td class="num">' + esc(r.actual || '—') + '</td><td><span class="tid">' + esc(r.taskId) + '</span></td>' +
+    '<td><span class="pill ' + pillFor(r.status) + '">' + esc(r.status) + '</span></td></tr>'
+  ).join('') : '<tr><td colspan="7"><div class="empty"><h4>No tasks</h4></div></td></tr>';
+}
+
+function init() {
+  initShell('scorecard');
+  ['fName', 'fType', 'fStatus', 'fFrom', 'fTo'].forEach(id => $(id).onchange = render);
+  $('btnReset').onclick = () => {
+    $('fName').value = ''; $('fType').value = ''; $('fStatus').value = ''; $('fFrom').value = ''; $('fTo').value = '';
+    render();
+  };
+  load();
+}
+init();
+</script>
+</body>
+</html>

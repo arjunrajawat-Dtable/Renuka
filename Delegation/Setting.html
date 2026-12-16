@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doer List · Sri Renuka Gold</title>
+  <?!= include('Styles') ?>
+</head>
+<body>
+<?!= include('Nav') ?>
+<main class="wrap">
+
+  <section class="hcard">
+    <div>
+      <span class="kicker">Team</span>
+      <h1>Doer list</h1>
+      <p class="sub" id="sub">People who can log in and receive tasks.</p>
+    </div>
+    <div><button class="btn btn-primary" id="btnAdd">+ Add doer</button></div>
+  </section>
+
+  <section class="toolbar" style="margin-top:22px">
+    <input class="field" id="fSearch" placeholder="Search name, email, role or mobile">
+  </section>
+
+  <section class="panel" style="margin-top:14px">
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Department</th><th>Email</th><th>Role</th><th>Mobile</th><th style="text-align:right">Actions</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<footer class="app-foot"><em>Sri Renuka Gold</em>Delegation System</footer>
+
+<div class="modal" id="dModal">
+  <div class="mbox">
+    <div class="mhead"><h3 id="dTitle">Add doer</h3><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="mbody">
+      <div class="grid2">
+        <label class="f"><span>Name *</span><input id="dName" placeholder="Used for login"></label>
+        <label class="f"><span>Password <span id="dPassHint" class="muted"></span></span><input id="dPass" type="password" autocomplete="new-password"></label>
+        <label class="f"><span>Department</span><input id="dDept"></label>
+        <label class="f"><span>Mobile</span><input id="dPhone"></label>
+        <label class="f full"><span>Email</span><input id="dEmail" type="email"></label>
+        <label class="f full"><span>Role</span>
+          <select id="dRole"><option>Doer</option><option>Admin</option><option>TL</option><option>Both</option></select></label>
+      </div>
+      <p class="hint">Changing the name also updates it on this person's tasks. A name struck through in the sheet is inactive and gets no new tasks.</p>
+      <div class="err" id="dErr" hidden></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn btn-ghost" data-close type="button">Cancel</button>
+      <button class="btn btn-primary" id="dSave" type="button">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let list = [];
+let editing = null;
+
+async function load() {
+  try {
+    list = await api('listDoers');
+    $('sub').textContent = list.length + ' people in the team.';
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+
+function render() {
+  const q = $('fSearch').value.trim().toLowerCase();
+  const shown = list.map((d, i) => ({ d: d, i: i }))
+    .filter(x => !q || [x.d.name, x.d.email, x.d.role, x.d.phone, x.d.dept].join(' ').toLowerCase().indexOf(q) > -1);
+    $('tbody').innerHTML = shown.length ? shown.map(({ d, i }) =>
+      '<tr><td><b>' + esc(d.name) + '</b>' + (d.inactive ? ' <span class="pill p-muted">Inactive</span>' : '') + '</td><td>' + esc(d.dept) + '</td><td class="muted">' + esc(d.email) + '</td>' +
+      '<td><span class="pill ' + (/admin|both/i.test(d.role) ? 'p-warn' : 'p-muted') + '">' + esc(d.role) + '</span></td>' +
+      '<td class="num">' + esc(d.phone) + '</td>' +
+      '<td><div class="act">' +
+        '<button class="btn btn-ghost btn-sm" data-act="edit" data-i="' + i + '">Edit</button>' +
+        '<button class="btn btn-danger btn-sm" data-act="del" data-i="' + i + '">Delete</button>' +
+      '</div></td></tr>'
+    ).join('') : '<tr><td colspan="6"><div class="empty"><h4>' + (list.length ? 'No match' : 'No doers yet') + '</h4><p>' +
+      (list.length ? 'Try another search.' : 'Add your first team member.') + '</p></div></td></tr>';
+}
+
+function openDoer(d) {
+  editing = d || null;
+  $('dErr').hidden = true;
+  $('dTitle').textContent = d ? 'Edit doer' : 'Add doer';
+  $('dName').value = d ? d.name : '';
+  $('dName').readOnly = false;
+  $('dPass').value = '';
+  $('dPassHint').textContent = d ? '(leave blank to keep)' : '';
+  $('dDept').value = d ? d.dept : '';
+  $('dPhone').value = d ? d.phone : '';
+  $('dEmail').value = d ? d.email : '';
+  $('dRole').value = d ? d.role : 'Doer';
+  openM('dModal');
+}
+
+async function saveDoer() {
+  $('dErr').hidden = true;
+  const data = {
+    name: $('dName').value.trim(),
+    password: $('dPass').value,
+    dept: $('dDept').value.trim(),
+    phone: $('dPhone').value.trim(),
+    email: $('dEmail').value.trim(),
+    role: $('dRole').value
+  };
+  if (!data.name) return showErr('dErr', 'Name is required.');
+  const btn = $('dSave');
+  btn.disabled = true;
+  try {
+    let msg = 'Doer added.';
+    if (editing) {
+      const r = await api('updateDoer', editing.name, data);
+      msg = 'Doer updated.' + (r && r.tasksRenamed ? ' Name changed on ' + r.tasksRenamed + ' task cell(s).' : '');
+    } else await api('addDoer', data);
+    toast(msg);
+    closeM('dModal');
+    load();
+  } catch (e) { showErr('dErr', e.message); }
+  finally { btn.disabled = false; }
+}
+
+async function delDoer(d) {
+  if (!confirm('Delete "' + d.name + '"? They will lose access. Deletion is blocked while they have open tasks.')) return;
+  try { await api('deleteDoer', d.name); toast('Doer deleted.'); load(); }
+  catch (e) { toast(e.message, true); }
+}
+
+function init() {
+  if (ME.role !== 'Admin') { goTop(pageUrl('doer')); return; }
+  initShell('setting');
+  $('btnAdd').onclick = () => openDoer(null);
+  $('dSave').onclick = saveDoer;
+  $('fSearch').oninput = render;
+  $('tbody').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const d = list[+b.dataset.i];
+    if (!d) return;
+    if (b.dataset.act === 'edit') openDoer(d);
+    else delDoer(d);
+  });
+  load();
+}
+init();
+</script>
+</body>
+</html>

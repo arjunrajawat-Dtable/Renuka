@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Promise Score · Sri Renuka Gold</title>
+  <?!= include('Styles') ?>
+</head>
+<body>
+<?!= include('Nav') ?>
+<main class="wrap">
+
+  <section class="hcard">
+    <div>
+      <span class="kicker">Performance</span>
+      <h1>Promise score</h1>
+      <p class="sub">Weekly promised and actual Green / Yellow / Red scores (0–100). New scores are saved for <b id="curWeek">this week</b>.</p>
+    </div>
+  </section>
+
+  <section class="toolbar" style="margin-top:22px">
+    <select class="field" id="fName"><option value="">All names</option></select>
+    <select class="field" id="fWeek"><option value="">All weeks</option></select>
+    <button class="btn btn-ghost btn-sm" id="btnReset" type="button">Clear filters</button>
+    <button class="btn btn-primary btn-sm" id="btnSave" type="button" hidden>Submit scores</button>
+  </section>
+
+  <section class="panel" style="margin-top:14px">
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th rowspan="2">Name</th><th rowspan="2">Week</th>
+            <th colspan="3" id="hPromised">Promised score</th>
+            <th colspan="3" id="hCurrent">Current week scores</th>
+            <th colspan="3" id="hInput">New scores</th>
+          </tr>
+          <tr>
+            <th>Green</th><th>Yellow</th><th>Red</th>
+            <th>Green</th><th>Yellow</th><th>Red</th>
+            <th>Green</th><th>Yellow</th><th>Red</th>
+          </tr>
+        </thead>
+        <tbody id="pBody"><tr><td colspan="11" class="center muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<footer class="app-foot"><em>Sri Renuka Gold</em>Delegation System</footer>
+
+<script>
+let all = [];
+let canSave = false;
+const COLOR_KEYS = ['green', 'yellow', 'red'];
+
+function fmtScore(v) {
+  if (v === '' || v == null) return '';
+  const n = parseFloat(v);
+  return isNaN(n) ? String(v) : (String(v).indexOf('.') > -1 ? n.toFixed(2) : String(v));
+}
+
+async function load() {
+  try {
+    const res = await api('getDashboardData');
+    all = res.rows || [];
+    canSave = !!res.canSave;
+    $('curWeek').textContent = res.week || 'this week';
+    $('btnSave').hidden = !canSave;
+    fillFilter('fName', 'All names', all.map(r => r[0]));
+    fillFilter('fWeek', 'All weeks', all.map(r => r[1]));
+    render();
+  } catch (e) {
+    $('pBody').innerHTML = '<tr><td colspan="11" class="center muted">' + esc(e.message) + '</td></tr>';
+  }
+}
+
+function fillFilter(id, label, values) {
+  const cur = $(id).value;
+  const list = [...new Set(values.map(v => String(v || '')).filter(Boolean))].sort();
+  $(id).innerHTML = '<option value="">' + label + '</option>' + list.map(v => '<option>' + esc(v) + '</option>').join('');
+  $(id).value = list.indexOf(cur) > -1 ? cur : '';
+}
+
+// "Week 19/2025" -> "Week 20/2025" (week 52 rolls to week 1 of the next year, as in Duragrace)
+function nextWeekLabel(w) {
+  const m = String(w).match(/(\d+)\/(\d+)/);
+  if (!m) return '';
+  let week = +m[1], year = +m[2];
+  if (week < 52) week++; else { week = 1; year++; }
+  return 'Week ' + week + '/' + year;
+}
+
+function render() {
+  const n = $('fName').value, w = $('fWeek').value;
+  $('hPromised').textContent = w ? 'Promised score (' + w + ')' : 'Promised score';
+  $('hCurrent').textContent = w ? 'Score for ' + w : 'Current week scores';
+  $('hInput').textContent = w && nextWeekLabel(w) ? 'New scores (' + nextWeekLabel(w) + ')' : 'New scores';
+
+  const rows = all.filter(r => (!n || String(r[0]) === n) && (!w || String(r[1]) === w));
+  if (!rows.length) {
+    $('pBody').innerHTML = '<tr><td colspan="11"><div class="empty"><h4>No data</h4><p>The "Dashboard" sheet has no rows for these filters.</p></div></td></tr>';
+    return;
+  }
+  $('pBody').innerHTML = rows.map(r => {
+    const cells = [];
+    // data-label: column name shown above each value in the phone card layout
+    const LABELS = ['Promised green', 'Promised yellow', 'Promised red', 'Current green', 'Current yellow', 'Current red',
+      'New green', 'New yellow', 'New red'];
+    cells.push('<td><b>' + esc(r[0]) + '</b></td><td class="num" data-label="Week">' + esc(r[1]) + '</td>');
+    // Duragrace: the last three columns are the editable new scores, the six before them are shown
+    const inStart = Math.max(r.length - 3, 2);
+    const showStart = Math.max(inStart - 6, 2);
+    for (let i = showStart; i < inStart; i++) cells.push('<td class="num" data-label="' + (LABELS[i - inStart + 6] || '') + '">' + esc(fmtScore(r[i])) + '</td>');
+    for (let i = inStart; i < inStart + 3; i++) {
+      const v = fmtScore(r[i] == null ? '' : r[i]);
+      cells.push('<td data-label="' + LABELS[i - inStart + 6] + '">' + (canSave
+        ? '<input class="field" type="number" min="0" max="100" step="0.01" style="min-width:80px" data-name="' + esc(r[0]) +
+          '" data-k="' + COLOR_KEYS[i - inStart] + '" value="' + esc(v) + '">'
+        : '<span class="num">' + esc(v) + '</span>') + '</td>');
+    }
+    return '<tr>' + cells.join('') + '</tr>';
+  }).join('');
+}
+
+async function submitScores() {
+  const byName = {};
+  document.querySelectorAll('#pBody input[data-name]').forEach(inp => {
+    const name = inp.dataset.name;
+    const e = byName[name] || (byName[name] = { name: name, green: '', yellow: '', red: '' });
+    e[inp.dataset.k] = inp.value.trim();
+  });
+  const list = Object.values(byName).filter(e => e.green !== '' || e.yellow !== '' || e.red !== '');
+  if (!list.length) { toast('No scores to submit.', true); return; }
+  for (const e of list) {
+    for (const k of COLOR_KEYS) {
+      if (e[k] !== '' && (isNaN(+e[k]) || +e[k] < 0 || +e[k] > 100)) { toast('Scores must be between 0 and 100 (' + e.name + ').', true); return; }
+    }
+  }
+  const btn = $('btnSave');
+  btn.disabled = true;
+  try {
+    const r = await api('savePromiseScores', list);
+    toast('Scores saved for ' + r.week + '.');
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+}
+
+function init() {
+  initShell('dashboard');
+  ['fName', 'fWeek'].forEach(id => $(id).onchange = render);
+  $('btnReset').onclick = () => { $('fName').value = ''; $('fWeek').value = ''; render(); };
+  $('btnSave').onclick = submitScores;
+  load();
+}
+init();
+</script>
+</body>
+</html>

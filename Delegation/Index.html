@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delegation · Sri Renuka Gold</title>
+  <?!= include('Styles') ?>
+</head>
+<body>
+<?!= include('Nav') ?>
+<main class="wrap">
+
+  <section class="hcard">
+    <div>
+      <span class="kicker" id="kicker"></span>
+      <h1 id="greet"></h1>
+      <p class="sub" id="sub"></p>
+      <div class="actions">
+        <button class="btn btn-primary btn-sm" id="btnNew" type="button">+ New task</button>
+        <button class="btn btn-ghost btn-sm" id="btnExport" type="button">Export CSV</button>
+      </div>
+    </div>
+    <div class="ring" title="Completion rate">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle class="rt" cx="50" cy="50" r="44"/>
+        <circle class="rf" id="ringFg" cx="50" cy="50" r="44" stroke-dasharray="276.46" stroke-dashoffset="276.46"/>
+      </svg>
+      <div class="ring-val"><div><span id="ringPct">0%</span><small>Done</small></div></div>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div class="stat"><span>Total</span><i class="stat-ic tone-maroon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></i><b id="sTotal">0</b></div>
+    <div class="stat"><span>Pending</span><i class="stat-ic tone-gold" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></i><b id="sPending">0</b></div>
+    <div class="stat good"><span>Completed</span><i class="stat-ic tone-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></i><b id="sDone">0</b></div>
+    <div class="stat bad"><span>Overdue</span><i class="stat-ic tone-red" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></i><b id="sOver">0</b></div>
+    <div class="stat"><span>Approval waiting</span><i class="stat-ic tone-plum" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2h12M6 22h12M7 2v4a5 5 0 0 0 10 0V2M7 22v-4a5 5 0 0 1 10 0v4"/></svg></i><b id="sApproval">0</b></div>
+    <div class="stat"><span>Shifted</span><i class="stat-ic tone-grey" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i><b id="sShifted">0</b></div>
+    <div class="stat good"><span>Week score</span><i class="stat-ic tone-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg></i><b id="sWeekScore">0%</b><small class="muted" id="sWeekSub">All weeks</small></div>
+  </section>
+
+  <section class="toolbar">
+    <div class="seg">
+      <button class="chip is-on" data-tab="pending" type="button">Pending</button>
+      <button class="chip" data-tab="completed" type="button">Completed</button>
+      <button class="chip" data-tab="closed" type="button">Closed</button>
+    </div>
+    <input class="field" id="fSearch" placeholder="Search task, person or ID">
+    <select class="field" id="fName"><option value="">Everyone</option></select>
+    <select class="field" id="fTask"><option value="">All tasks</option></select>
+    <select class="field" id="fStatus" title="A status filter overrides the tabs"><option value="">All statuses</option></select>
+    <select class="field" id="fPriority"><option value="">All priorities</option></select>
+    <select class="field" id="fFinal" title="Final (due) date">
+      <option value="">All dates</option>
+      <option value="passed">Passed final date</option>
+      <option value="today">Due today</option>
+      <option value="future">Future final date</option>
+    </select>
+    <select class="field" id="fWeek" title="Week (Mon–Sun) of the due date"><option value="">All weeks</option></select>
+    <input class="field" type="date" id="fFrom" title="Planned from">
+    <input class="field" type="date" id="fTo" title="Planned to">
+    <button class="btn btn-ghost btn-sm" id="btnPrevWeek" type="button">Previous week score</button>
+    <button class="btn btn-ghost btn-sm" id="btnReset" type="button">Reset</button>
+  </section>
+
+  <!-- Shift chain view (DL-23) -->
+  <div class="info" id="chainBar" hidden style="margin-bottom:16px">
+    Showing the full shift history of <b id="chainRoot"></b>.
+    <button class="btn btn-ghost btn-xs" id="chainBack" type="button">Back to the list</button>
+  </div>
+
+  <section class="panel">
+    <div class="tbl-wrap tbl-fit">
+      <table class="tbl-compact">
+        <colgroup>
+          <col style="width:8%"><col style="width:17%"><col style="width:9%"><col style="width:9%">
+          <col style="width:10%"><col style="width:7%"><col style="width:4%"><col style="width:7%">
+          <col style="width:8%"><col style="width:9%"><col style="width:12%">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>ID</th><th>Task</th><th>Assigned to</th><th>Assigned by</th><th>Planned</th>
+            <th>Priority</th><th>Rev.</th><th>Docs</th><th>Remarks</th><th>Log</th><th class="col-act">Status / Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span id="pInfo"></span>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost btn-sm" id="prev" type="button">‹ Prev</button>
+        <button class="btn btn-ghost btn-sm" id="next" type="button">Next ›</button>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="app-foot"><em>Sri Renuka Gold</em>Delegation System</footer>
+
+<!-- New task -->
+<div class="modal" id="assignModal">
+  <div class="mbox">
+    <div class="mhead"><h3>New task</h3><button class="x" data-close type="button" aria-label="Close">×</button></div>
+    <div class="mbody">
+      <div class="grid2">
+        <label class="f full"><span>Assigned to *</span><select id="aDoer"></select></label>
+        <label class="f full"><span>Task description *</span><input id="aTask"></label>
+        <label class="f"><span>Priority *</span>
+          <select id="aPriority"><option value="">Select</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select></label>
+        <label class="f"><span>Proof required</span>
+          <select id="aProof"><option>Yes</option><option>No</option></select></label>
+        <label class="f full"><span>Due date and time *</span><input type="datetime-local" id="aDue"></label>
+        <label class="f full"><span>Attachments (up to 25 MB per file, 60 MB in total)</span><input type="file" id="aFiles" multiple></label>
+        <div class="f full">
+          <span>Voice note: record now or choose an audio file</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button class="btn btn-ghost btn-sm" id="aRec" type="button">Record</button>
+            <button class="btn btn-ghost btn-sm" id="aRecClear" type="button" hidden>Remove recording</button>
+            <span class="hint" id="aRecInfo"></span>
+          </div>
+          <audio id="aRecPlay" controls hidden style="width:100%;margin-top:6px"></audio>
+          <input type="file" id="aVoice" accept="audio/*" style="margin-top:6px">
+        </div>
+        <div class="hint full" id="aUpload" hidden></div>
+        <label class="f full"><span>Assigned by</span><input id="aBy" readonly></label>
+      </div>
+      <div class="err" id="aErr" hidden></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn btn-ghost" data-close type="button">Cancel</button>
+      <button class="btn btn-primary" id="aSave" type="button">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Manage: edit, approve, reject + reassign, delete, history -->
+<div class="modal" id="manageModal">
+  <div class="mbox">
+    <div class="mhead"><h3 id="mgTitle">Task</h3><button class="x" data-close type="button" aria-label="Close">×</button></div>
+    <div class="mbody">
+      <div class="info" id="mgInfo"></div>
+      <div class="info" id="mgClosedNote" hidden></div>
+
+      <div class="grid2" id="mgForm">
+        <label class="f full" id="mgByWrap" hidden><span>Assigned by (Admin only)</span><select id="mgBy"></select></label>
+        <label class="f full"><span>Assigned to *</span><select id="mgDoer"></select></label>
+        <label class="f full"><span>Task description *</span><input id="mgTask"></label>
+        <label class="f"><span>Priority *</span>
+          <select id="mgPriority"><option value="">Select</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select></label>
+        <label class="f"><span>Proof required</span>
+          <select id="mgProof"><option>No</option><option>Yes</option></select></label>
+        <label class="f full"><span>Due date and time *</span><input type="datetime-local" id="mgDue"></label>
+        <label class="f full" id="mgStatusWrap" hidden><span>Status (Admin only)</span>
+          <select id="mgStatus"><option>Pending</option><option>Approval Waiting</option><option>Completed</option><option>Shifted</option></select></label>
+      </div>
+
+      <div class="rblock">
+        <b>Task details</b>
+        <div id="mgDetails"></div>
+      </div>
+
+      <div class="grid2" id="mgRejectBox" hidden>
+        <label class="f full"><span>Reject reason * (shown to the doer and saved in the history)</span><textarea id="mgReason" rows="2"></textarea></label>
+        <p class="hint full">After rejection the current task becomes "Rejected". Fill in the form above and press "Reject &amp; reassign" to create the new task in a new row.</p>
+      </div>
+
+      <div class="rblock">
+        <b>Task history</b>
+        <div id="mgLog"></div>
+      </div>
+
+      <div class="info" id="mgDeleteConfirm" hidden>
+        <div>This task will be deleted from the Master sheet. Are you sure?</div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn btn-danger btn-sm" id="mgDeleteYes" type="button">Yes, delete</button>
+          <button class="btn btn-ghost btn-sm" id="mgDeleteNo" type="button">Cancel</button>
+        </div>
+      </div>
+
+      <div class="err" id="mgErr" hidden></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn btn-danger" id="mgDeleteAsk" type="button" hidden>Delete</button>
+      <span style="flex:1"></span>
+      <button class="btn btn-primary" id="mgApprove" type="button" hidden>Approve</button>
+      <button class="btn btn-danger" id="mgReject" type="button" hidden>Reject</button>
+      <button class="btn btn-ghost" data-close type="button">Close</button>
+      <button class="btn btn-primary" id="mgSave" type="button">Save changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Full task history (tap on Log) -->
+<div class="modal" id="logModal">
+  <div class="mbox">
+    <div class="mhead"><h3 id="lgTitle">Task history</h3><button class="x" data-close type="button" aria-label="Close">×</button></div>
+    <div class="mbody">
+      <div class="info" id="lgTask"></div>
+      <div class="log-full" id="lgList"></div>
+    </div>
+    <div class="mfoot"><button class="btn btn-ghost" data-close type="button">Close</button></div>
+  </div>
+</div>
+
+<!-- Remarks -->
+<div class="modal" id="remModal">
+  <div class="mbox">
+    <div class="mhead"><h3 id="rTitle">Remarks</h3><button class="x" data-close type="button" aria-label="Close">×</button></div>
+    <div class="mbody">
+      <div class="rblock"><b>Reason</b><div id="rReason"></div></div>
+      <div class="rblock"><b>MD remarks</b><div id="rMd"></div></div>
+      <div class="rblock"><b>EA remarks</b><div id="rEa"></div></div>
+      <p class="hint" id="rOnlyAssigner" hidden></p>
+      <div class="grid2" id="rForm">
+        <label class="f"><span>Type</span><select id="rType"></select></label>
+        <label class="f" id="rStatusWrap"><span>Update status</span>
+          <select id="rStatus"><option value="">No change</option><option>Pending</option><option>Completed</option></select></label>
+        <label class="f full"><span>New remark</span><textarea id="rText" rows="3"></textarea></label>
+      </div>
+      <div class="err" id="rErr" hidden></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn btn-ghost" data-close type="button">Close</button>
+      <button class="btn btn-primary" id="rSave" type="button">Add remark</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const CAN_ASSIGN = ME.role === 'Admin' || ME.role === 'TL';
+const IS_ADMIN = ME.realRole === 'Admin';
+const COLS = 11;
+const st = {
+  tab: 'pending', page: 1, pageSize: 25, name: '', task: '', status: '', priority: '', search: '',
+  finalDate: '', week: '', from: '', to: '', chain: ''
+};
+const FILTER_KEYS = ['name', 'task', 'status', 'priority', 'search', 'finalDate', 'week', 'from', 'to'];
+let weekOpts = { thisWeek: '', prevWeek: '' };
+
+let rows = [];
+let doerCache = null;
+let remObj = null;
+let manageObj = null;
+let manageDueOrig = '';
+let manageProofOrig = '';
+let mgRejectOn = false;
+
+/* ================= HISTORY FORMAT ================= */
+// Log line: "dd/MM/yyyy, HH:mm | TYPE | message"
+function parseLog(text) {
+  return lines(text).map(l => {
+    const p = l.split(' | ');
+    return { when: p[0] || '', type: p[1] || '', msg: p.slice(2).join(' | ') };
+  });
+}
+
+function logHtml(text) {
+  const items = parseLog(text);
+  if (!items.length) return '<div class="muted">No history yet.</div>';
+  return items.slice().reverse().map(it =>
+    '<div class="remark"><b>' + esc(it.type) + '</b> <span class="muted">· ' + esc(it.when) + '</span><br>' + esc(it.msg) + '</div>'
+  ).join('');
+}
+
+/* ================= TASK LOG CELL + HOVER TOOLTIP ================= */
+// Table cell shows only the latest entry. Hover shows a fixed tooltip. Tap opens full history.
+function logCell(o) {
+  const items = parseLog(o.log);
+  if (!items.length) return '<span class="muted">—</span>';
+  const last = items[items.length - 1];
+  return '<span class="log-last" data-act="log" data-id="' + esc(o.id) + '" title="Tap to see full history">' +
+    '<b>' + esc(last.type) + '</b> ' + esc(last.msg) + '</span>';
+}
+
+const logTip = document.createElement('div');
+logTip.className = 'log-tip';
+
+function showLogTip(anchor, o) {
+  const items = parseLog(o.log);
+  if (!items.length) return;
+  const recent = items.slice(-4).reverse();
+  const more = items.length - recent.length;
+  logTip.innerHTML = recent.map(it =>
+    '<div class="lg"><b>' + esc(it.type) + '</b><small>' + esc(it.when) + '</small><span>' + esc(it.msg) + '</span></div>'
+  ).join('') + (more > 0 ? '<div class="lg-more">+' + more + ' more · tap to see all</div>' : '');
+  logTip.classList.add('is-on');
+
+  const r = anchor.getBoundingClientRect();
+  const w = Math.min(320, window.innerWidth - 16);
+  const vw = window.innerWidth, vh = window.innerHeight;
+  logTip.style.left = Math.min(Math.max(8, r.left), vw - w - 8) + 'px';
+  logTip.style.top = '0px';
+  const h = logTip.offsetHeight;
+  let top = r.bottom + 6;
+  if (top + h > vh - 8) top = Math.max(8, r.top - h - 6);
+  logTip.style.top = top + 'px';
+}
+
+function hideLogTip() { logTip.classList.remove('is-on'); }
+
+function openLogFull(o) {
+  $('lgTitle').textContent = 'Task history · ' + o.id;
+  $('lgTask').textContent = o.task + '  ·  ' + o.assignedTo;
+  $('lgList').innerHTML = logHtml(o.log);
+  openM('logModal');
+}
+
+/* ================= LIST ================= */
+async function load() {
+  $('tbody').innerHTML = '<tr><td colspan="' + COLS + '" class="center muted">Loading…</td></tr>';
+  try {
+    const res = await api('listTasks', st);
+    rows = res.rows;
+    renderSummary(res.summary);
+    renderOptions(res.options);
+    renderRows(res);
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ================= WEEKS (Mon–Sun, key = Monday yyyy-mm-dd) ================= */
+function weekRange(key) {
+  const p = String(key).split('-');
+  const start = new Date(+p[0], +p[1] - 1, +p[2]);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  return { start: start, end: end };
+}
+
+function weekLabel(key) {
+  const r = weekRange(key);
+  const f = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
+  return f(r.start) + ' – ' + f(r.end);
+}
+
+function renderSummary(s) {
+  $('sTotal').textContent = s.total;
+  $('sPending').textContent = s.pending;
+  $('sDone').textContent = s.completed;
+  $('sOver').textContent = s.overdue;
+  $('sApproval').textContent = s.approval;
+  $('sShifted').textContent = s.shifted;
+  // Week score = completed / total for the filtered period (Duragrace rule)
+  $('sWeekScore').textContent = s.weekScore + '%';
+  $('sWeekSub').textContent = s.completed + ' of ' + s.total + ' — ' + (st.week ? weekLabel(st.week) : 'all weeks');
+  const pct = s.total ? Math.round(s.completed / s.total * 100) : 0;
+  $('ringFg').style.strokeDashoffset = String(276.46 * (1 - pct / 100));
+  $('ringPct').textContent = pct + '%';
+  $('sub').textContent = s.total + ' tasks in view · ' + s.overdue + ' overdue · ' + s.today + ' due today';
+}
+
+function fillOptions(sel, list, allText, value, labelFn) {
+  sel.innerHTML = '<option value="">' + esc(allText) + '</option>' +
+    list.map(n => '<option value="' + esc(n) + '">' + esc(labelFn ? labelFn(n) : n) + '</option>').join('');
+  sel.value = list.indexOf(value) > -1 ? value : '';
+}
+
+function renderOptions(o) {
+  weekOpts = { thisWeek: o.thisWeek, prevWeek: o.prevWeek };
+  fillOptions($('fName'), o.names, 'Everyone', st.name);
+  fillOptions($('fTask'), o.tasks, 'All tasks', st.task);
+  fillOptions($('fStatus'), o.statuses, 'All statuses', st.status);
+  fillOptions($('fPriority'), o.priorities, 'All priorities', st.priority);
+  const weeks = o.weeks.slice();
+  if (st.week && weeks.indexOf(st.week) < 0) weeks.unshift(st.week);   // keep a chosen week with no tasks
+  fillOptions($('fWeek'), weeks, 'All weeks', st.week, k =>
+    weekLabel(k) + (k === o.thisWeek ? ' (this week)' : (k === o.prevWeek ? ' (previous week)' : '')));
+}
+
+function syncFilterInputs() {
+  $('fSearch').value = st.search; $('fName').value = st.name; $('fTask').value = st.task;
+  $('fStatus').value = st.status; $('fPriority').value = st.priority; $('fFinal').value = st.finalDate;
+  $('fWeek').value = st.week; $('fFrom').value = st.from; $('fTo').value = st.to;
+}
+
+/* ================= SHIFT CHAIN VIEW ================= */
+function showChain(root) {
+  st.chain = root;
+  st.page = 1;
+  $('chainRoot').textContent = root;
+  $('chainBar').hidden = false;
+  load();
+}
+
+function clearChain() {
+  st.chain = '';
+  st.page = 1;
+  $('chainBar').hidden = true;
+  load();
+}
+
+// "dd/MM/yyyy HH:mm:ss" -> date on one line, time below
+function planCell(p) {
+  if (!p) return '<span class="muted">—</span>';
+  const parts = String(p).split(' ');
+  return '<div class="plan">' + esc(parts[0]) + (parts[1] ? '<small>' + esc(parts[1]) + '</small>' : '') + '</div>';
+}
+
+function rowHtml(o) {
+  const s = String(o.status || '').toLowerCase();
+  const done = s === 'completed';
+  const overdue = !done && s !== 'shifted' && s !== 'rejected' && o.plannedMs && sod(new Date(o.plannedMs)) < sod(new Date());
+  const rail = done ? 'st-done' : (overdue ? 'st-over' : 'st-pending');
+  const from = (o.reason || '').match(/Shifted from Task ID:\s*([A-Za-z0-9\/_-]+)/);
+  const remCount = lines(o.md).length + lines(o.ea).length;
+  // "n of N" in a shift chain: tap to see every generation of the task
+  const chain = o.chainRoot && o.chainTotal > 1
+    ? ' <button class="pill p-muted" data-act="chain" data-id="' + esc(o.id) + '" title="Show the full shift history">' +
+      o.chainSeq + ' of ' + o.chainTotal + '</button>'
+    : '';
+
+  const canManage = IS_ADMIN || sameName(o.assignedBy, ME.name);
+  const manageBtn = canManage
+    ? '<button class="btn btn-ghost btn-xs" data-act="manage" data-id="' + esc(o.id) + '">Manage</button>'
+    : '';
+
+  return '<tr class="' + rail + '">' +
+    '<td><span class="tid" title="' + esc(o.id) + '">' + esc(o.id) + '</span></td>' +
+    '<td class="task"><b>' + esc(o.task) + '</b>' +
+      (from ? '<span class="chain">↪ ' + esc(from[1]) + '</span>' : '') + chain + '</td>' +
+    '<td>' + esc(o.assignedTo) + '</td>' +
+    '<td>' + esc(o.assignedBy) + '</td>' +
+    '<td class="num">' + planCell(o.planned) + '</td>' +
+    '<td>' + pri(o.priority) + '</td>' +
+    '<td class="num">' + (o.revisions || 0) + '</td>' +
+    '<td class="docs">' + docLinks(o) + '</td>' +
+    '<td><button class="rem" data-act="rem" data-id="' + esc(o.id) + '">Remarks' +
+      (remCount ? ' <span class="cnt">' + remCount + '</span>' : '') + '</button></td>' +
+    '<td class="log-cell">' + logCell(o) + '</td>' +
+    '<td class="col-act"><div class="act-row">' + stateBadge(o) + manageBtn + '</div></td>' +
+    '</tr>';
+}
+
+function renderRows(res) {
+  $('tbody').innerHTML = res.rows.length
+    ? res.rows.map(rowHtml).join('')
+    : '<tr><td colspan="' + COLS + '"><div class="empty"><h4>Nothing here</h4><p>Try changing the filters.</p></div></td></tr>';
+  const pages = Math.max(1, Math.ceil(res.total / res.pageSize));
+  const from = res.total ? (res.page - 1) * res.pageSize + 1 : 0;
+  const to = Math.min(res.total, res.page * res.pageSize);
+  $('pInfo').textContent = 'Showing ' + from + '–' + to + ' of ' + res.total;
+  $('prev').disabled = res.page <= 1;
+  $('next').disabled = res.page >= pages;
+}
+
+// Struck-through (inactive) doers are not offered for new work; a current value is still shown
+async function fillDoers(sel, cur) {
+  if (!doerCache) doerCache = await api('listDoers');
+  sel.innerHTML = '<option value="">Select doer</option>' +
+    doerCache.filter(d => !d.inactive || sameName(d.name, cur))
+      .map(d => '<option value="' + esc(d.name) + '">' + esc(d.name) + (d.inactive ? ' (inactive)' : '') + '</option>').join('');
+  sel.value = cur || '';
+}
+
+/* ================= NEW TASK ================= */
+/* ================= VOICE RECORDING (DL-17) ================= */
+let recorder = null;
+let recStream = null;
+let recChunks = [];
+let recBlob = null;
+
+function stopStream() {
+  if (recStream) recStream.getTracks().forEach(t => t.stop());
+  recStream = null;
+}
+
+function clearRecording() {
+  if (recorder && recorder.state === 'recording') { recorder.onstop = null; recorder.stop(); }
+  stopStream();
+  recorder = null;
+  recChunks = [];
+  recBlob = null;
+  $('aRec').textContent = 'Record';
+  $('aRecClear').hidden = true;
+  $('aRecInfo').textContent = '';
+  const play = $('aRecPlay');
+  if (play.src) { URL.revokeObjectURL(play.src); play.removeAttribute('src'); }
+  play.hidden = true;
+}
+
+async function toggleRecording() {
+  if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    $('aRecInfo').textContent = 'Recording is not supported in this browser. Choose an audio file instead.';
+    return;
+  }
+  try {
+    clearRecording();
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(recStream);
+    recorder.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
+    recorder.onstop = () => {
+      stopStream();
+      recBlob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' });
+      $('aRec').textContent = 'Record again';
+      $('aRecClear').hidden = false;
+      $('aRecInfo').textContent = 'Recorded ' + fmtSize(recBlob.size) + '. It will be saved as the voice note.';
+      const play = $('aRecPlay');
+      play.src = URL.createObjectURL(recBlob);
+      play.hidden = false;
+    };
+    recorder.start();
+    $('aRec').textContent = 'Stop';
+    $('aRecInfo').textContent = 'Recording…';
+  } catch (e) {
+    stopStream();
+    $('aRecInfo').textContent = 'Microphone not available: ' + e.message;
+  }
+}
+
+// The recording (if any) wins over a chosen audio file
+function voiceItem() {
+  if (recBlob) {
+    const ext = /ogg/.test(recBlob.type) ? 'ogg' : (/mp4|aac/.test(recBlob.type) ? 'm4a' : 'webm');
+    const file = new File([recBlob], 'voice-note.' + ext, { type: recBlob.type });
+    return { file: file, rel: file.name, folder: '' };
+  }
+  const items = pickFiles([$('aVoice')]);
+  return items[0] || null;
+}
+
+async function openAssign() {
+  $('aTask').value = '';
+  $('aPriority').value = '';
+  $('aProof').value = 'Yes';                       // Duragrace default: proof required
+  $('aDue').value = '';
+  $('aDue').min = localInput(sod(new Date()));
+  $('aFiles').value = '';
+  $('aVoice').value = '';
+  $('aUpload').hidden = true;
+  clearRecording();
+  $('aBy').value = ME.name;
+  $('aErr').hidden = true;
+  $('aDoer').innerHTML = '<option>Loading…</option>';
+  openM('assignModal');
+  try { await fillDoers($('aDoer'), ''); }
+  catch (e) { showErr('aErr', e.message); }
+}
+
+async function saveAssign() {
+  $('aErr').hidden = true;
+  const d = {
+    assignedTo: $('aDoer').value,
+    task: $('aTask').value.trim(),
+    priority: $('aPriority').value,
+    proofRequired: $('aProof').value
+  };
+  const dueVal = $('aDue').value;
+  if (!d.assignedTo || !d.task || !d.priority || !dueVal) {
+    return showErr('aErr', 'Doer, priority, task description and due date are required.');
+  }
+  if (sod(new Date(dueVal)) < sod(new Date())) {
+    return showErr('aErr', 'Due date cannot be earlier than today.');
+  }
+  if (recorder && recorder.state === 'recording') {
+    return showErr('aErr', 'Stop the voice recording first.');
+  }
+  const btn = $('aSave');
+  btn.disabled = true;
+  const progress = t => { $('aUpload').hidden = !t; $('aUpload').textContent = t; };
+  try {
+    const files = pickFiles([$('aFiles')]);
+    const voice = voiceItem();
+    const all = voice ? files.concat([voice]) : files;
+    if (all.reduce((s, p) => s + p.file.size, 0) > MAX_TOTAL) throw new Error('Total size is more than 60 MB. Please remove some files.');
+    d.dueDate = fromLocalInput(dueVal);
+    const prefix = 'New-' + d.assignedTo;
+    d.attachments = await uploadPicked(files, prefix, progress);
+    if (voice) d.voice = (await uploadPicked([voice], prefix + '_voice', progress))[0] || '';
+    const r = await api('addTask', d);
+    toast('Task ' + r.taskId + ' created.');
+    clearRecording();
+    closeM('assignModal');
+    load();
+  } catch (e) { progress(''); showErr('aErr', e.message); }
+  finally { btn.disabled = false; }
+}
+
+/* ================= MANAGE ================= */
+function setFormEnabled(on) {
+  document.querySelectorAll('#mgForm input, #mgForm select, #mgForm textarea').forEach(el => { el.disabled = !on; });
+}
+
+function setRejectMode(on) {
+  mgRejectOn = on;
+  $('mgRejectBox').hidden = !on;
+  $('mgReject').textContent = on ? 'Cancel reject' : 'Reject';
+  $('mgSave').textContent = on ? 'Reject & reassign' : 'Save changes';
+  $('mgSave').className = on ? 'btn btn-danger' : 'btn btn-primary';
+  if (!on) $('mgReason').value = '';
+}
+
+// Sheet fields that the table does not show (Duragrace shows them as columns)
+function detailsHtml(o) {
+  const row = (k, v) => '<div class="remark"><b>' + esc(k) + '</b> <span class="muted">·</span> ' + (v ? esc(v) : '<span class="muted">—</span>') + '</div>';
+  const proofReq = /^\s*no\s*$/i.test(o.proofReq || '') ? 'No' : 'Yes';
+  return row('Created', o.timestamp) + row('First date', o.firstDate) + row('Revision 1', o.rev1) +
+    row('Revision 2', o.rev2) + row('Proof required', proofReq) + row('Follow up count', o.followUp || '0') +
+    row('Completed at', o.actual) + row('Email', o.email);
+}
+
+async function openManage(o) {
+  manageObj = o;
+  const s = String(o.status || '').toLowerCase();
+  const closed = s === 'completed' || s === 'shifted' || s === 'rejected';
+  const waiting = s === 'approval waiting';
+
+  $('mgTitle').textContent = 'Task · ' + o.id;
+  $('mgInfo').textContent = o.task + '  ·  ' + o.assignedTo + '  ·  ' + (o.status || 'Pending');
+  $('mgErr').hidden = true;
+  $('mgDeleteConfirm').hidden = true;
+
+  // Same as Duragrace, an Admin (Admin view) can still edit a closed task and set its Status
+  const adminEdit = IS_ADMIN && ME.role === 'Admin';
+  const locked = closed && !adminEdit;
+  $('mgClosedNote').hidden = !closed;
+  $('mgClosedNote').textContent = 'This task is ' + (o.status || '') + '. ' +
+    (adminEdit ? 'It is kept for history; as Admin you can still edit it.' : 'It is kept for history and cannot be edited.');
+  $('mgStatusWrap').hidden = !adminEdit;
+  const stSel = $('mgStatus');
+  [...stSel.querySelectorAll('option[data-extra]')].forEach(op => op.remove());
+  const curStatus = o.status || 'Pending';
+  if (![...stSel.options].some(op => op.value.toLowerCase() === curStatus.toLowerCase())) {
+    stSel.insertAdjacentHTML('beforeend', '<option data-extra="1">' + esc(curStatus) + '</option>');
+  }
+  stSel.value = [...stSel.options].find(op => op.value.toLowerCase() === curStatus.toLowerCase()).value;
+  $('mgDetails').innerHTML = detailsHtml(o);
+
+  $('mgTask').value = o.task || '';
+  $('mgPriority').value = o.priority || '';
+  // A blank Proof Required counts as Yes (Duragrace default, DL-16)
+  manageProofOrig = /^\s*no\s*$/i.test(o.proofReq || '') ? 'No' : 'Yes';
+  $('mgProof').value = manageProofOrig;
+  manageDueOrig = o.plannedMs ? localInput(new Date(o.plannedMs)) : '';
+  $('mgDue').value = manageDueOrig;
+
+  $('mgLog').innerHTML = logHtml(o.log);
+
+  setFormEnabled(!locked);
+  $('mgSave').hidden = locked;
+  $('mgApprove').hidden = !waiting;
+  $('mgReject').hidden = closed;
+  $('mgDeleteAsk').hidden = !IS_ADMIN;
+
+  setRejectMode(false);
+  $('mgDoer').innerHTML = '<option>Loading…</option>';
+  // DL-34: an Admin (Admin view) can change "Assigned By"
+  const editBy = adminEdit;
+  $('mgByWrap').hidden = !editBy;
+  openM('manageModal');
+  try {
+    await fillDoers($('mgDoer'), o.assignedTo);
+    if (editBy) {
+      await fillDoers($('mgBy'), o.assignedBy);
+      // Keep a current value that is no longer in the Doer List
+      if (o.assignedBy && $('mgBy').value !== o.assignedBy && ![...$('mgBy').options].some(op => sameName(op.value, o.assignedBy))) {
+        $('mgBy').insertAdjacentHTML('beforeend', '<option value="' + esc(o.assignedBy) + '">' + esc(o.assignedBy) + '</option>');
+      }
+      const match = [...$('mgBy').options].find(op => sameName(op.value, o.assignedBy));
+      $('mgBy').value = match ? match.value : '';
+    }
+  }
+  catch (e) { showErr('mgErr', e.message); }
+}
+
+async function approveNow() {
+  $('mgErr').hidden = true;
+  try {
+    await api('approveTask', manageObj.id);
+    toast('Task approved.');
+    closeM('manageModal');
+    load();
+  } catch (e) { showErr('mgErr', e.message); }
+}
+
+async function saveManage() {
+  $('mgErr').hidden = true;
+  const o = manageObj;
+  const doer = $('mgDoer').value;
+  const task = $('mgTask').value.trim();
+  const priority = $('mgPriority').value;
+  const dueVal = $('mgDue').value;
+
+  if (!doer || !task || !priority || !dueVal) {
+    return showErr('mgErr', 'Doer, task description, priority and due date are required.');
+  }
+
+  const btn = $('mgSave');
+  btn.disabled = true;
+  try {
+    if (mgRejectOn) {
+      const why = $('mgReason').value.trim();
+      if (!why) throw new Error('Please enter the reason for rejection.');
+      const r = await api('rejectAndReassign', o.id, why, {
+        assignedTo: doer,
+        task: task,
+        priority: priority,
+        proofRequired: $('mgProof').value,
+        dueDate: fromLocalInput(dueVal)
+      });
+      toast(r.message);
+    } else {
+      const payload = {
+        assignedTo: doer,
+        task: task,
+        priority: priority,
+        // Sent only when changed, so a blank sheet value is not rewritten by a plain edit
+        proofRequired: $('mgProof').value !== manageProofOrig ? $('mgProof').value : ''
+      };
+      if (dueVal !== manageDueOrig) payload.dueDate = fromLocalInput(dueVal);
+      if (!$('mgByWrap').hidden && $('mgBy').value && !sameName($('mgBy').value, o.assignedBy)) payload.assignedBy = $('mgBy').value;
+      if (!$('mgStatusWrap').hidden && $('mgStatus').value.toLowerCase() !== (o.status || 'Pending').toLowerCase()) payload.status = $('mgStatus').value;
+      await api('updateTask', o.id, payload);
+      toast('Task updated.');
+    }
+    closeM('manageModal');
+    load();
+  } catch (e) {
+    showErr('mgErr', e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteNow() {
+  $('mgErr').hidden = true;
+  try {
+    await api('deleteTask', manageObj.id);
+    toast('Task deleted.');
+    closeM('manageModal');
+    load();
+  } catch (e) { showErr('mgErr', e.message); }
+}
+
+/* ================= REMARKS ================= */
+function openRemarks(o) {
+  remObj = o;
+  $('rTitle').textContent = 'Remarks · ' + o.id;
+  $('rReason').innerHTML = lines(o.reason).map(l => '<div class="remark">' + esc(l) + '</div>').join('') || '<div class="muted">No reason recorded.</div>';
+  $('rMd').innerHTML = lines(o.md).map(l => '<div class="remark">' + esc(l) + '</div>').join('') || '<div class="muted">No MD remarks yet.</div>';
+  $('rEa').innerHTML = lines(o.ea).map(l => '<div class="remark">' + esc(l) + '</div>').join('') || '<div class="muted">No EA remarks yet.</div>';
+  // DL-15 (= Duragrace): only the person in "Assigned By" can add MD / EA remarks
+  const canAdd = sameName(o.assignedBy, ME.name);
+  $('rType').innerHTML = '<option value="MD">MD remark</option><option value="EA">EA remark</option>';
+  $('rText').value = '';
+  $('rStatus').value = '';
+  $('rStatusWrap').hidden = false;
+  $('rForm').hidden = !canAdd;
+  $('rSave').hidden = !canAdd;
+  $('rOnlyAssigner').hidden = canAdd;
+  $('rOnlyAssigner').textContent = 'Only the person who assigned this task (' + (o.assignedBy || 'not set') + ') can add remarks.';
+  $('rErr').hidden = true;
+  openM('remModal');
+}
+
+async function saveRemark() {
+  $('rErr').hidden = true;
+  const text = $('rText').value.trim();
+  if (!text) return showErr('rErr', 'Please write a remark first.');
+  const type = $('rType').value;
+  const status = type === 'MD' ? $('rStatus').value : '';
+  try {
+    await api('addRemark', remObj.id, type, text, status);
+    toast('Remark added.');
+    closeM('remModal');
+    load();
+  } catch (e) { showErr('rErr', e.message); }
+}
+
+/* ================= EXPORT ================= */
+async function exportCsv() {
+  try {
+    const res = await api('listTasks', Object.assign({}, st, { all: true }));
+    if (!res.rows.length) { toast('No data to export.', true); return; }
+    // Same 17 columns as Duragrace (DL-24)
+    const cols = [['Timestamp', 'timestamp'], ['Task Id', 'id'], ['Assign By', 'assignedBy'], ['Assign To', 'assignedTo'],
+      ['Task', 'task'], ['Due Date', 'planned'], ['Revisions', 'revisions'], ['Status', 'status'], ['Reason', 'reason'],
+      ['Voice Note', 'voice'], ['Document', 'attachment'], ['Proof of Completion', 'proof'], ['Proof Required', 'proofReq'],
+      ['EA Remark', 'ea'], ['MD Remark', 'md'], ['Follow Up Count', 'followUp'], ['Priority', 'priority']];
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const csv = [cols.map(c => q(c[0])).join(',')]
+      .concat(res.rows.map(r => cols.map(c => q(r[c[1]])).join(','))).join('\n');
+    const filtered = FILTER_KEYS.some(k => k !== 'week' && st[k]);
+    const name = 'delegation_export_' + new Date().toISOString().split('T')[0] + '_' +
+      (st.chain ? 'chain' : (st.status ? 'status' : st.tab)) +
+      (st.week ? '_week_' + st.week : '') + (filtered ? '_filtered' : '') + '.csv';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ================= INIT ================= */
+function init() {
+  if (!CAN_ASSIGN) { goTop(pageUrl('doer')); return; }
+  initShell('index');
+
+  document.body.appendChild(logTip);
+
+  $('kicker').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase();
+  $('greet').textContent = greet() + ', ' + (ME.name || '').split(' ')[0];
+
+  $('btnNew').onclick = openAssign;
+  $('btnExport').onclick = exportCsv;
+  $('aSave').onclick = saveAssign;
+
+  $('rSave').onclick = saveRemark;
+  $('rType').onchange = () => { $('rStatusWrap').hidden = $('rType').value !== 'MD'; };
+
+  $('mgApprove').onclick = approveNow;
+  $('mgReject').onclick = () => setRejectMode(!mgRejectOn);
+  $('mgSave').onclick = saveManage;
+  $('mgDeleteAsk').onclick = () => { $('mgDeleteConfirm').hidden = false; };
+  $('mgDeleteYes').onclick = deleteNow;
+  $('mgDeleteNo').onclick = () => { $('mgDeleteConfirm').hidden = true; };
+
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    st.tab = b.dataset.tab;
+    st.page = 1;
+    st.chain = '';
+    $('chainBar').hidden = true;
+    document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('is-on', x === b));
+    load();
+  });
+
+  let timer;
+  $('fSearch').oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      st.search = $('fSearch').value.trim();
+      st.page = 1;
+      st.chain = '';
+      $('chainBar').hidden = true;
+      load();
+    }, 300);
+  };
+  const bind = (id, key) => {
+    $(id).onchange = () => {
+      st[key] = $(id).value;
+      st.page = 1;
+      // A week and a manual date range would conflict: choosing a week clears the range
+      if (key === 'week' && st.week) { st.from = ''; st.to = ''; $('fFrom').value = ''; $('fTo').value = ''; }
+      if ((key === 'from' || key === 'to') && st[key]) { st.week = ''; $('fWeek').value = ''; }
+      if (st.chain) { st.chain = ''; $('chainBar').hidden = true; }
+      load();
+    };
+  };
+  bind('fName', 'name');
+  bind('fTask', 'task');
+  bind('fStatus', 'status');
+  bind('fPriority', 'priority');
+  bind('fFinal', 'finalDate');
+  bind('fWeek', 'week');
+  bind('fFrom', 'from');
+  bind('fTo', 'to');
+  $('btnPrevWeek').onclick = () => {
+    st.week = weekOpts.prevWeek;
+    st.from = ''; st.to = ''; st.page = 1; st.chain = '';
+    $('chainBar').hidden = true;
+    syncFilterInputs();
+    load();
+  };
+  $('btnReset').onclick = () => {
+    FILTER_KEYS.forEach(k => { st[k] = ''; });
+    st.page = 1;
+    st.chain = '';
+    $('chainBar').hidden = true;
+    syncFilterInputs();
+    load();
+  };
+  $('chainBack').onclick = clearChain;
+  $('aRec').onclick = toggleRecording;
+  $('aRecClear').onclick = clearRecording;
+  $('prev').onclick = () => { if (st.page > 1) { st.page--; load(); } };
+  $('next').onclick = () => { st.page++; load(); };
+
+  // Hover tooltip (desktop only; CSS hides it on touch devices)
+  const tbody = $('tbody');
+  tbody.addEventListener('mouseover', e => {
+    const a = e.target.closest('.log-last');
+    if (!a) return;
+    const o = rows.find(r => r.id === a.dataset.id);
+    if (o) showLogTip(a, o);
+  });
+  tbody.addEventListener('mouseout', e => {
+    const a = e.target.closest('.log-last');
+    if (!a) return;
+    if (e.relatedTarget && a.contains(e.relatedTarget)) return;
+    hideLogTip();
+  });
+  window.addEventListener('scroll', hideLogTip, true);
+  window.addEventListener('resize', hideLogTip);
+
+  // Click / tap actions
+  tbody.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const o = rows.find(r => r.id === b.dataset.id);
+    if (!o) return;
+    hideLogTip();
+    if (b.dataset.act === 'rem') openRemarks(o);
+    if (b.dataset.act === 'manage') openManage(o);
+    if (b.dataset.act === 'log') openLogFull(o);
+    if (b.dataset.act === 'chain' && o.chainRoot) showChain(o.chainRoot);
+  });
+
+  load();
+}
+init();
+</script>
+</body>
+</html>

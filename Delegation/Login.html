@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Sri Renuka Gold</title>
+  <?!= include('Styles') ?>
+</head>
+<body class="login-body">
+  <!-- Aurora backdrop behind the glass card (visual only, same as the IMS) -->
+  <div class="lg-stage" aria-hidden="true">
+    <div class="lg-stage-inner">
+      <div class="lg-aurora a1"></div>
+      <div class="lg-aurora a2"></div>
+      <div class="lg-aurora a3"></div>
+      <div class="lg-aurora a4"></div>
+    </div>
+    <div class="lg-grain"></div>
+  </div>
+  <div class="login-card">
+    <div class="brand-center">
+      <img class="brand-logo" data-brand-logo alt="Sri Renuka Gold logo" hidden>
+      <div class="brand-name">Sri Renuka Gold</div>
+      <div class="brand-sub">Delegation</div>
+    </div>
+    <div class="err" id="lMsg" hidden><?= message ?></div>
+    <form class="login-form" id="loginForm" autocomplete="off">
+      <label class="f"><span>Doer name</span><input id="lName" required></label>
+      <label class="f"><span>Password</span><input id="lPass" type="password" required></label>
+      <div class="err" id="lErr" hidden></div>
+      <button class="btn btn-primary wide" id="lGo" type="submit">Sign in</button>
+      <a class="btn btn-ghost wide" id="lEnter" href="#" target="_top" hidden>Click to enter</a>
+    </form>
+  </div>
+<script>
+/* ================= BRAND LOGO =================
+   Shows the client's logo (server getBrandLogo, read from Drive) in every [data-brand-logo] image.
+   The logo is kept in the browser so the next visit shows it at once. Display only. */
+(function loadBrandLogo() {
+  var KEY = 'srg_brand_logo';
+  function show(uri) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-brand-logo]'), function (img) {
+      img.src = uri;
+      img.hidden = false;
+    });
+    document.documentElement.classList.add('has-brand-logo');
+  }
+  var cached = '';
+  try { cached = localStorage.getItem(KEY) || ''; } catch (e) { cached = ''; }
+  if (cached.indexOf('data:image/') === 0) show(cached);
+  if (!window.google || !google.script || !google.script.run) return;
+  google.script.run
+    .withSuccessHandler(function (uri) {
+      if (!uri || String(uri).indexOf('data:image/') !== 0 || uri === cached) return;
+      try { localStorage.setItem(KEY, uri); } catch (e) { /* storage full or blocked */ }
+      show(uri);
+    })
+    .withFailureHandler(function () { /* keep the text brand */ })
+    .getBrandLogo();
+})();
+
+const BASE = '<?!= baseUrl() ?>';
+
+// Message from the server (for example why a Central Dashboard link could not be opened)
+(function () {
+  const m = document.getElementById('lMsg');
+  if (m.textContent.trim()) m.hidden = false;
+})();
+
+// Opens the app with the new session. If the browser blocks the redirect,
+// a "Click to enter" link is shown after a short wait (DL-29).
+function enter(token) {
+  const url = BASE + '?st=' + encodeURIComponent(token);
+  const link = document.getElementById('lEnter');
+  link.href = url;
+  setTimeout(function () {
+    link.hidden = false;
+    document.getElementById('lGo').hidden = true;
+  }, 2500);
+  try { window.top.location.href = url; } catch (e) { window.location.href = url; }
+}
+
+// Retries a call when the server could not be reached (network error), up to two more times
+function signIn(name, pass, tries, done, fail) {
+  google.script.run
+    .withSuccessHandler(done)
+    .withFailureHandler(function (x) {
+      const msg = x && x.message ? x.message : String(x);
+      if (tries > 0 && /network|failed to fetch|timed? ?out|unavailable|try again/i.test(msg)) {
+        setTimeout(function () { signIn(name, pass, tries - 1, done, fail); }, 1500);
+      } else {
+        fail(msg);
+      }
+    })
+    .authenticateUser(name, pass);
+}
+
+document.getElementById('loginForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  const err = document.getElementById('lErr'), btn = document.getElementById('lGo');
+  err.hidden = true; btn.disabled = true; btn.textContent = 'Signing in…';
+  const fail = function (msg) { err.textContent = msg; err.hidden = false; btn.disabled = false; btn.textContent = 'Sign in'; };
+  signIn(document.getElementById('lName').value, document.getElementById('lPass').value, 2,
+    function (r) {
+      if (r && r.success && r.token) { btn.textContent = 'Opening…'; enter(r.token); }
+      else fail((r && r.message) || 'Login failed.');
+    }, fail);
+});
+</script>
+</body>
+</html>
