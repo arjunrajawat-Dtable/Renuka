@@ -224,7 +224,7 @@ function doGet(e) {
 
   if (params.page === 'logout') {
     clearSession_(params.t);
-    return serveLogin_(baseUrl, 'You have been logged out.');
+    return hubErrorPage_('You have been logged out. ' + HUB_ONLY_LOGIN_MESSAGE_);
   }
 
   // Opened from the Central Dashboard: the hub token signs the user in
@@ -234,20 +234,16 @@ function doGet(e) {
     return serveApp_(hub.token, baseUrl, true);
   }
 
-  // ERP single sign-on: only with the secret Script property SSO_KEY (off when it is not set)
-  const sso = ssoLoginFromParams_(params);
-  if (sso) {
-    if (!sso.ok) return serveLogin_(baseUrl, sso.message);
-    return serveApp_(sso.token, baseUrl, false);
-  }
-
-  // Standalone use (without the hub): existing token session
+  // One user list (Central Dashboard): Checklist opens only from the Central Dashboard. A session
+  // started there (embed) keeps working on reloads; the own login, SSO and old standalone sessions do not.
   const session = params.t ? getSession_(params.t) : null;
-  if (!session) {
-    return serveLogin_(baseUrl, params.t ? 'Your session has expired. Please log in again.' : '');
+  if (!session || !session.embed) {
+    return hubErrorPage_(params.t ? 'Your session has expired. ' + HUB_ONLY_LOGIN_MESSAGE_ : HUB_ONLY_LOGIN_MESSAGE_);
   }
-  return serveApp_(params.t, baseUrl, !!session.embed);
+  return serveApp_(params.t, baseUrl, true);
 }
+
+const HUB_ONLY_LOGIN_MESSAGE_ = 'Please open Checklist from the Central Dashboard.';
 
 function serveLogin_(baseUrl, message) {
   const template = HtmlService.createTemplateFromFile('Login');
@@ -268,6 +264,7 @@ function serveLogin_(baseUrl, message) {
  * with a one-time code sent to the account's email (requestPasswordSetupCode / setFirstTimePassword).
  */
 function login(username, password) {
+  throw new Error(HUB_ONLY_LOGIN_MESSAGE_);
   const user = String(username || '').trim().toLowerCase();
   const pass = String(password || '').trim();
   if (!user) throw new Error('Please enter your username and password.');
@@ -486,6 +483,7 @@ function ssoLoginFromParams_(params) {
  * The answer is the same whether or not the account qualifies, so it cannot be used to find accounts.
  */
 function requestPasswordSetupCode(username) {
+  throw new Error(HUB_ONLY_LOGIN_MESSAGE_);
   const user = String(username || '').trim().toLowerCase();
   if (!user) throw new Error('Please enter your username or email.');
   const generic = { ok: true, message: 'If this account needs a password, a 6-digit code has been sent to its email address.' };
@@ -516,6 +514,7 @@ function requestPasswordSetupCode(username) {
  * Five wrong codes cancel the code.
  */
 function setFirstTimePassword(username, code, newPassword) {
+  throw new Error(HUB_ONLY_LOGIN_MESSAGE_);
   const user = String(username || '').trim().toLowerCase();
   const pass = String(newPassword || '').trim();
   code = String(code || '').trim();
@@ -1227,8 +1226,18 @@ function readDoers_() {
   return DOERS_CACHE_;
 }
 
-/** Reads and resolves the Checklist Doers rows (see readDoers_). Always reads the sheet. */
+/**
+ * Reads and resolves the doers (see readDoers_). The people come from the Central Dashboard "Users"
+ * sheet (HubDirectory.gs) once the hub spreadsheet is known; before that from Checklist Doers.
+ */
 function readDoersFromSheet_() {
+  const hubPeople = hubDirectory_();
+  if (hubPeople) return doersFromHub_(hubPeople);
+  return readLocalDoers_();
+}
+
+/** Reads the old local "Checklist Doers" sheet (used until the hub list is known, and by the copy tool). */
+function readLocalDoers_() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.DOERS_SHEET);
   if (!sheet || sheet.getLastRow() < 2) return [];
 
@@ -1262,6 +1271,36 @@ function readDoersFromSheet_() {
     if (managers[d.name.toLowerCase()]) d.roles = sortRoles_(d.roles.concat(['Manager']));
   });
 
+  return doers;
+}
+
+/**
+ * Doers from the Central Dashboard list. Admin comes from the Checklist grant in the hub
+ * ("admin" / "both"); Manager from the "Reporting Manager" field, as before. There is no own
+ * password: people sign in only through the Central Dashboard.
+ */
+function doersFromHub_(people) {
+  const doers = people.map(function (p) {
+    const isAdmin = p.access === 'admin' || p.access === 'both';
+    const doer = {
+      name: p.name,
+      password: '',
+      dept: p.dept,
+      email: p.email,
+      roles: isAdmin ? ['Doer', 'Admin'] : ['Doer'],
+      roleLabel: p.access === 'both' ? 'Both' : (isAdmin ? 'Admin' : 'Doer'),
+      managerPass: '',
+      hubUser: p.userName,
+      inactive: !p.active
+    };
+    DOER_EXTRA_FIELDS_.forEach(function (key) { doer[key] = p[key] || ''; });
+    return doer;
+  });
+  const managers = {};
+  doers.forEach(function (d) { if (d.manager) managers[d.manager.toLowerCase()] = true; });
+  doers.forEach(function (d) {
+    if (managers[d.name.toLowerCase()]) d.roles = sortRoles_(d.roles.concat(['Manager']));
+  });
   return doers;
 }
 
@@ -1712,6 +1751,7 @@ function getDoers(token) {
 /** Creates a new doer in the "Checklist Doers" sheet. */
 function addDoer(token, data) {
   requireAdmin_(token);
+  if (hubDirEnabled_()) throw hubDirManagedInHubError_();
   const input = validateDoerInput_(data, true);
 
   const lock = LockService.getScriptLock();
@@ -1750,6 +1790,7 @@ function addDoer(token, data) {
  */
 function updateDoer(token, currentName, data) {
   const session = requireAdmin_(token);
+  if (hubDirEnabled_()) throw hubDirManagedInHubError_();
 
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -1913,6 +1954,7 @@ function syncDoerEverywhere_(oldName, oldEmail, change) {
  */
 function deleteDoer(token, name) {
   const session = requireAdmin_(token);
+  if (hubDirEnabled_()) throw hubDirManagedInHubError_();
   const target = String(name || '').trim();
   if (!target) throw new Error('Doer name is missing.');
   if (target.toLowerCase() === String(session.name || '').trim().toLowerCase()) {
@@ -2369,6 +2411,7 @@ function hubLogin_(hubToken) {
   const check = hubCheckToken_(hubToken);
   if (!check.payload) return { ok: false, message: check.reason };
   const p = check.payload;
+  hubDirRemember_(p);   // one user list: remember where the Central Dashboard users are
 
   const doers = readDoers_();
   const byName = function (n) {
@@ -2384,7 +2427,7 @@ function hubLogin_(hubToken) {
     const mgr = managers[String(p.fn || '').trim().toLowerCase()] || managers[String(p.u || '').trim().toLowerCase()];
     if (mgr) doer = managerOnlyAccount_(mgr);
   }
-  if (!doer) {
+  if (!doer && !hubDirEnabled_()) {
     // Same as Duragrace: the Central Dashboard decides who may open Checklist, so a hub user
     // missing from Checklist Doers is added there (role Doer; the hub grant still decides the views).
     const added = hubAddDoer_(String(p.fn || p.u || '').trim(), email);
@@ -2397,8 +2440,11 @@ function hubLogin_(hubToken) {
   if (!doer) {
     return {
       ok: false,
-      message: 'Your account ("' + String(p.fn || p.u || p.em || '') + '") could not be added to Checklist Doers. ' +
-        'Please contact the admin.'
+      message: hubDirEnabled_()
+        ? 'Your account ("' + String(p.fn || p.u || p.em || '') + '") was not found in the Central Dashboard users ' +
+          'with access to Checklist. Please contact the admin.'
+        : 'Your account ("' + String(p.fn || p.u || p.em || '') + '") could not be added to Checklist Doers. ' +
+          'Please contact the admin.'
     };
   }
 

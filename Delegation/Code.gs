@@ -94,31 +94,55 @@ function doGet(e) {
   if (p.page === 'logout') {
     clearSession_(CURRENT_TOKEN_);
     CURRENT_TOKEN_ = '';
-    return render_('Login', 'Login');
+    return hubOnlyPage_('You have been logged out. ' + HUB_ONLY_LOGIN_MESSAGE_);
   }
 
   // An existing session wins over the hub token: pages opened inside the hub keep the
   // original (possibly expired) hubToken in the URL next to the session token.
   let u = getSession_();
+  // One user list (Central Dashboard): only sessions started from the Central Dashboard are accepted
+  if (u && !u.fromHub) {
+    clearSession_(CURRENT_TOKEN_);
+    CURRENT_TOKEN_ = '';
+    u = null;
+  }
   if (!u && p.hubToken) {
     const hub = verifyHubToken_(p.hubToken);
     if (!hub) {
-      return render_('Login', 'Login',
-        'Your Central Dashboard session could not be verified. Reason: ' + hubWhyInvalid_(p.hubToken));
+      return hubOnlyPage_('Your Central Dashboard session could not be verified. Reason: ' + hubWhyInvalid_(p.hubToken));
     }
+    hubDirRemember_(hub);   // remember where the Central Dashboard users are
     let account = hubAccount_(hub, String(p.embed || '') === '1');
-    if (!account && hubAddDoer_(hub)) account = hubAccount_(hub, String(p.embed || '') === '1');
+    if (!account && !hubDirEnabled_() && hubAddDoer_(hub)) account = hubAccount_(hub, String(p.embed || '') === '1');
     if (!account) {
-      return render_('Login', 'Login',
-        'Your account ("' + (str_(hub.fn) || str_(hub.u) || str_(hub.em)) + '") could not be added to the Delegation Doer List. ' +
-        'Please contact the admin.');
+      return hubOnlyPage_(hubDirEnabled_()
+        ? 'Your account ("' + (str_(hub.fn) || str_(hub.u) || str_(hub.em)) + '") was not found in the Central Dashboard ' +
+          'users with access to Delegation. Please contact the admin.'
+        : 'Your account ("' + (str_(hub.fn) || str_(hub.u) || str_(hub.em)) + '") could not be added to the Delegation Doer List. ' +
+          'Please contact the admin.');
     }
     CURRENT_TOKEN_ = createSession_(account.user);
     u = account.user;
   }
 
-  if (!u) return render_('Login', 'Login');
+  if (!u) return hubOnlyPage_(HUB_ONLY_LOGIN_MESSAGE_);
   return routePage_(p, u);
+}
+
+const HUB_ONLY_LOGIN_MESSAGE_ = 'Please open Delegation from the Central Dashboard.';
+
+// Simple message page (Delegation opens only from the Central Dashboard)
+function hubOnlyPage_(message) {
+  return HtmlService.createHtmlOutput(
+    '<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:15vh auto;padding:28px;' +
+    'border:1px solid #F0E6E2;border-top:5px solid #6A2630;border-radius:14px;color:#2A1D1E;background:#fff">' +
+    '<h2 style="margin:0 0 10px">Cannot open Delegation</h2><p style="line-height:1.6;margin:0">' +
+    String(message || '').replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    }) + '</p></div>')
+    .setTitle(SHOP_NAME + ' · Delegation')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function routePage_(p, u) {
@@ -347,6 +371,11 @@ function getMe() {
 
 // Login: Doer name + password from the Doer List sheet. Returns the session token.
 function authenticateUser(name, password) {
+  return { success: false, message: HUB_ONLY_LOGIN_MESSAGE_ };
+}
+
+// Old own login (kept for reference; Delegation now opens only from the Central Dashboard)
+function authenticateUserLocal_(name, password) {
   try {
     const n = str_(name), p = str_(password);
     if (!n || !p) return { success: false, message: 'Enter your name and password.' };
@@ -747,7 +776,24 @@ function readDoers_() {
   return DOERS_MEMO_;
 }
 
+// People come from the Central Dashboard "Users" sheet (HubDirectory.gs) once the hub spreadsheet is
+// known; before that from the local Doer List.
 function readDoersSheet_() {
+  const hubPeople = hubDirectory_();
+  if (hubPeople) {
+    return hubPeople.map(p => {
+      const role = (p.access === 'admin' || p.access === 'both') ? 'Admin' : (p.delegationRole === 'TL' ? 'TL' : 'Doer');
+      return {
+        row: 0, name: p.name, password: '', dept: p.dept, rawRole: role, role: role,
+        email: p.email, phone: p.phone, designation: p.designation, inactive: !p.active, hubUser: p.userName
+      };
+    });
+  }
+  return readLocalDoers_();
+}
+
+// Old local Doer List (used until the hub list is known, and by the copy tool)
+function readLocalDoers_() {
   const sh = findSheet_('doerList');
   const m = headerMap_(sh, HDR.doerList);
   const last = sh.getLastRow();
@@ -1555,6 +1601,7 @@ function doerWritable_(m, obj) {
 
 function addDoer(d) {
   requireUser_(['Admin']);
+  if (hubDirEnabled_()) throw hubDirManagedInHubError_();
   d = d || {};
   const name = str_(d.name), pass = str_(d.password), email = str_(d.email);
   if (!name) throw new Error('Name is required.');
@@ -1582,6 +1629,7 @@ function addDoer(d) {
 // linked to him. Formula cells are left alone.
 function updateDoer(oldName, d) {
   requireUser_(['Admin']);
+  if (hubDirEnabled_()) throw hubDirManagedInHubError_();
   d = d || {};
   return withLock_(() => {
     const list = readDoers_();
@@ -1624,6 +1672,7 @@ function updateDoer(oldName, d) {
 
 function deleteDoer(name) {
   requireUser_(['Admin']);
+  if (hubDirEnabled_()) throw hubDirManagedInHubError_();
   return withLock_(() => {
     const open = readRows_().filter(o => sameName_(o.assignedTo, name) && isOpen_(o));
     if (open.length) {
@@ -2388,4 +2437,29 @@ function getBrandLogo() {
 /* Run from the editor after replacing the logo file, so the new logo shows at once. */
 function clearBrandLogoCache() {
   CacheService.getScriptCache().remove('brand_logo');
+}
+
+/* ---------- One-time copy of the old Doer List into the Central Dashboard ---------- */
+
+// DRY RUN: shows what would be copied from the Doer List to the Central Dashboard
+function copyDelegationDoersToHub() {
+  return copyDelegationDoersToHub_(true);
+}
+
+// Copies the Doer List into the Central Dashboard "Users" / "User_Access" sheets
+function copyDelegationDoersToHubApply() {
+  return copyDelegationDoersToHub_(false);
+}
+
+function copyDelegationDoersToHub_(dryRun) {
+  const people = readLocalDoers_().map(d => ({
+    name: d.name, email: d.email, password: d.password, dept: d.dept,
+    phone: d.phone, designation: d.designation,
+    delegationRole: d.role === 'TL' ? 'TL' : '',
+    access: d.role === 'Admin' ? 'admin' : 'doer'
+  }));
+  const out = hubDirImport_(people, dryRun);
+  hubDirLogImport_(out, dryRun);
+  if (!dryRun) { DOERS_MEMO_ = null; bumpDataVersion_(); }
+  return out.created + out.updated + out.accessAdded;
 }

@@ -1236,8 +1236,8 @@
       <!-- ================= DOERS (admin only) ================= -->
       <section class="view" id="doersView" hidden>
         <div class="view-head">
-          <div><h2>Doers</h2><p>People who can log in and be assigned tasks.</p></div>
-          <button class="btn btn-primary btn-sm" id="btnAddDoer" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Add doer</button>
+          <div><h2>Doers</h2><p>People who can be assigned tasks. Add, edit or remove people in the Central Dashboard (Manage Users).</p></div>
+          <button class="btn btn-primary btn-sm" id="btnAddDoer" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Add doer</button>
         </div>
         <div class="panel">
           <div class="table-scroll">
@@ -3086,11 +3086,9 @@ function renderDoers(list) {
           '<td class="muted">' + esc(d.email) + '</td>' +
           '<td>' + roleTagHtml(d.role) + '</td>' +
           '<td><div class="act">' +
-            '<button class="btn btn-ghost btn-icon" type="button" data-dact="edit" data-name="' + esc(d.name) + '" aria-label="Edit">' + ICON('edit') + '</button>' +
-            '<button class="btn btn-danger btn-icon" type="button" data-dact="delete" data-name="' + esc(d.name) + '" aria-label="Delete">' + ICON('trash') + '</button>' +
           '</div></td></tr>';
       }).join('')
-    : '<tr><td colspan="5"><div class="empty"><div class="empty-ic">' + ICON('users') + '</div><h4>No doers yet</h4><p>Add a doer to start assigning tasks.</p></div></td></tr>';
+    : '<tr><td colspan="5"><div class="empty"><div class="empty-ic">' + ICON('users') + '</div><h4>No doers yet</h4><p>Give people access to Checklist in the Central Dashboard (Manage Users).</p></div></td></tr>';
   $('dLoading').hidden = true;
   $('dTbl').hidden = false;
 }

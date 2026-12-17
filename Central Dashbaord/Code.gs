@@ -28,6 +28,17 @@ const HUB = {
   LOGS_SHEET    : 'Hub_Logs',
 
   USERS_HEADERS   : ['User Name', 'Full Name', 'Email', 'Password', 'Global Role', 'Status', 'Must Change Password', 'Created At', 'Last Login'],
+  // One user list for every system: profile columns found by header name (added at the end when
+  // missing). Checklist and Delegation read them. Full Name is the name used in their tasks.
+  USERS_PROFILE   : [
+    { key: 'dept',           header: 'Department' },
+    { key: 'phone',          header: 'Phone' },
+    { key: 'designation',    header: 'Designation' },
+    { key: 'company',        header: 'Company' },
+    { key: 'location',       header: 'Location' },
+    { key: 'manager',        header: 'Reporting Manager' },
+    { key: 'delegationRole', header: 'Delegation Role' }
+  ],
   SYSTEMS_HEADERS : ['System ID', 'System Name', 'Category', 'Icon', 'URL', 'Description', 'Open In', 'Order', 'Active', 'Source Sheet ID', 'Source Tab (optional)', 'Last Sync', 'Sync Result'],
   STEPS_HEADERS   : ['System Name', 'Step', 'Order', 'Active'],
   ACCESS_HEADERS  : ['User Name', 'System Name', 'Role', 'Steps', 'Updated By', 'Updated At'],
@@ -133,7 +144,42 @@ function getUsersSheet_() {
   sh.getRange(1, 7).setNote('Yes = the user must choose a new password at the next login. Set No to keep the password you typed.');
 
   setWidths_(sh, [160, 200, 240, 170, 110, 90, 150, 130, 130]);
+  const cols = ensureUserProfileColumns_(sh);
+  sh.getRange(2, cols.delegationRole, n, 1).setDataValidation(
+    listRule_(['TL', 'Doer'], 'Delegation: TL can assign and manage the tasks he gives. Blank = Doer.'));
+  sh.getRange(1, cols.manager).setNote('Full Name of the reporting manager (Checklist Manager view).');
   return sh;
+}
+
+/* Column number (1-based) of every profile field; missing profile headers are added at the end. */
+function ensureUserProfileColumns_(sh) {
+  sh = sh || ss_().getSheetByName(HUB.USERS_SHEET);
+  const lastCol = Math.max(sh.getLastColumn(), HUB.USERS_HEADERS.length);
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  });
+  const cols = {};
+  let next = lastCol + 1;
+  HUB.USERS_PROFILE.forEach(function (f) {
+    let c = headers.indexOf(f.header.toLowerCase().replace(/[^a-z0-9]/g, '')) + 1;
+    if (!c) {
+      c = next++;
+      sh.getRange(1, c).setValue(f.header).setFontWeight('bold')
+        .setBackground(HUB.HEADER_BG).setFontColor(HUB.HEADER_FG);
+    }
+    cols[f.key] = c;
+  });
+  return cols;
+}
+
+/* Profile columns without adding anything (0 = not present yet). */
+function userProfileColumnsReadOnly_(headerRow) {
+  const headers = headerRow.map(function (h) { return String(h || '').toLowerCase().replace(/[^a-z0-9]/g, ''); });
+  const cols = {};
+  HUB.USERS_PROFILE.forEach(function (f) {
+    cols[f.key] = headers.indexOf(f.header.toLowerCase().replace(/[^a-z0-9]/g, '')) + 1;
+  });
+  return cols;
 }
 
 /* Sheet 2: Systems */
@@ -431,8 +477,11 @@ function readUsers_() {
   const sh = ss_().getSheetByName(HUB.USERS_SHEET);
   const last = sh.getLastRow();
   if (last < 2) return [];
-  return sh.getRange(2, 1, last - 1, HUB.USERS_HEADERS.length).getValues().map(function (r, i) {
-    return {
+  const width = Math.max(sh.getLastColumn(), HUB.USERS_HEADERS.length);
+  const all = sh.getRange(1, 1, last, width).getValues();
+  const P = userProfileColumnsReadOnly_(all[0]);
+  return all.slice(1).map(function (r, i) {
+    const u = {
       row: i + 2,
       userName: String(r[0]).trim(),
       fullName: String(r[1] || '').trim(),
@@ -442,6 +491,11 @@ function readUsers_() {
       status: String(r[5] || '').trim() || 'Active',
       mustChange: String(r[6]).trim() === 'Yes'
     };
+    HUB.USERS_PROFILE.forEach(function (f) {
+      u[f.key] = P[f.key] ? String(r[P[f.key] - 1] == null ? '' : r[P[f.key] - 1]).trim() : '';
+    });
+    u.delegationRole = u.delegationRole.toUpperCase() === 'TL' ? 'TL' : '';
+    return u;
   }).filter(function (u) { return u.userName; });
 }
 
@@ -588,6 +642,7 @@ function launchUrl_(u, s, a, exp, view) {
   const launch = signToken_({
     t: 'launch', u: u.userName, fn: u.fullName || u.userName, em: u.email || '',
     sid: s.id, sys: s.name,
+    hs: ss_().getId(),   // hub spreadsheet: Checklist and Delegation read the one user list from it
     r: rf.r, v: rf.v, tg: rf.tg,
     st: a ? a.steps : HUB.ALL_STEPS,
     exp: exp
@@ -658,6 +713,8 @@ function manageData_() {
     users: readUsers_().map(function (u) {
       return {
         userName: u.userName, fullName: u.fullName, email: u.email, role: u.role, status: u.status,
+        dept: u.dept, phone: u.phone, designation: u.designation, company: u.company, location: u.location,
+        manager: u.manager, delegationRole: u.delegationRole,
         lastLogin: (LL_[sysKey_(u.userName)] || ''),
         systems: access.filter(function (a) { return sysKey_(a.user) === sysKey_(u.userName); }).length
       };
@@ -678,7 +735,30 @@ function getManageData(token) {
   return manageData_();
 }
 
-/* d = { userName, fullName, email, role, status, password (new users only, optional) } */
+/* Validates and returns the profile fields of a user form. */
+function cleanUserProfile_(d, userName) {
+  const p = {};
+  HUB.USERS_PROFILE.forEach(function (f) { p[f.key] = String((d && d[f.key]) || '').trim(); });
+  p.delegationRole = p.delegationRole.toUpperCase() === 'TL' ? 'TL' : '';
+  if (p.manager) {
+    const users = readUsers_();
+    const m = users.filter(function (x) {
+      return sysKey_(x.fullName || x.userName) === sysKey_(p.manager) || sysKey_(x.userName) === sysKey_(p.manager);
+    })[0];
+    if (!m) throw new Error('Reporting Manager "' + p.manager + '" is not a user. Choose an existing user.');
+    if (sysKey_(m.userName) === sysKey_(userName)) throw new Error('A user cannot be his own Reporting Manager.');
+    p.manager = m.fullName || m.userName;   // stored as the name used in the tasks
+  }
+  return p;
+}
+
+function writeUserProfile_(sh, row, p) {
+  const cols = ensureUserProfileColumns_(sh);
+  HUB.USERS_PROFILE.forEach(function (f) { sh.getRange(row, cols[f.key]).setValue(p[f.key]); });
+}
+
+/* d = { userName, fullName, email, role, status, password (new users only, optional),
+         dept, phone, designation, company, location, manager, delegationRole } */
 function saveUser(token, d) {
   const admin = requireAdmin_(token);
   const userName = String(d.userName || '').trim();
@@ -691,8 +771,11 @@ function saveUser(token, d) {
   if (!existing) {
     const pw = String(d.password || '').trim() || randomPassword_(10);
     if (pw.length < APP.MIN_PASSWORD) throw new Error('Password must be at least ' + APP.MIN_PASSWORD + ' characters.');
+    const profile = cleanUserProfile_(d, userName);
     createUser_(userName, d.fullName, d.email, pw, role, true);
-    if (status === 'Inactive') sh.getRange(findUser_(userName).row, 6).setValue('Inactive');
+    const newRow = findUser_(userName).row;
+    if (status === 'Inactive') sh.getRange(newRow, 6).setValue('Inactive');
+    writeUserProfile_(sh, newRow, profile);
     logEvent_(admin.userName, 'User created', '', userName);
     return { created: true, userName: userName, tempPassword: pw, data: manageData_() };
   }
@@ -700,8 +783,10 @@ function saveUser(token, d) {
   if (sysKey_(existing.userName) === sysKey_(admin.userName) && (role !== 'admin' || status !== 'Active')) {
     throw new Error('You cannot remove your own admin role or deactivate yourself.');
   }
+  const profile = cleanUserProfile_(d, existing.userName);
   sh.getRange(existing.row, 2, 1, 2).setValues([[String(d.fullName || '').trim(), String(d.email || '').trim()]]);
   sh.getRange(existing.row, 5, 1, 2).setValues([[role, status]]);
+  writeUserProfile_(sh, existing.row, profile);
   logEvent_(admin.userName, 'User updated', '', userName);
   return { created: false, data: manageData_() };
 }

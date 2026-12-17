@@ -14,9 +14,9 @@
     <div>
       <span class="kicker">Team</span>
       <h1>Doer list</h1>
-      <p class="sub" id="sub">People who can log in and receive tasks.</p>
+      <p class="sub" id="sub">People who can receive tasks. Add, edit or remove people in the Central Dashboard (Manage Users).</p>
     </div>
-    <div><button class="btn btn-primary" id="btnAdd">+ Add doer</button></div>
+    <div><button class="btn btn-primary" id="btnAdd" hidden>+ Add doer</button></div>
   </section>
 
   <section class="toolbar" style="margin-top:22px">
@@ -79,12 +79,9 @@ function render() {
       '<tr><td><b>' + esc(d.name) + '</b>' + (d.inactive ? ' <span class="pill p-muted">Inactive</span>' : '') + '</td><td>' + esc(d.dept) + '</td><td class="muted">' + esc(d.email) + '</td>' +
       '<td><span class="pill ' + (/admin|both/i.test(d.role) ? 'p-warn' : 'p-muted') + '">' + esc(d.role) + '</span></td>' +
       '<td class="num">' + esc(d.phone) + '</td>' +
-      '<td><div class="act">' +
-        '<button class="btn btn-ghost btn-sm" data-act="edit" data-i="' + i + '">Edit</button>' +
-        '<button class="btn btn-danger btn-sm" data-act="del" data-i="' + i + '">Delete</button>' +
-      '</div></td></tr>'
+      '<td><div class="act"></div></td></tr>'
     ).join('') : '<tr><td colspan="6"><div class="empty"><h4>' + (list.length ? 'No match' : 'No doers yet') + '</h4><p>' +
-      (list.length ? 'Try another search.' : 'Add your first team member.') + '</p></div></td></tr>';
+      (list.length ? 'Try another search.' : 'Give people access to Delegation in the Central Dashboard (Manage Users).') + '</p></div></td></tr>';
 }
 
 function openDoer(d) {

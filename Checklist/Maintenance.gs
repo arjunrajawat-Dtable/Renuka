@@ -461,32 +461,368 @@ function markRowsDeletedBatch_(rows) {
 }
 
 /* ================= TEMPORARY: CHECKLIST ROWS -> UNIQUE TASKS =================
- * For the rows the team pasted straight into the Checklist sheet without creating them in
- * Unique Tasks. Same rules as migrateChecklistToMasters (above): one master per doer + task +
- * frequency (duplicates are never created), First Date = earliest planned date, future open rows
- * are re-created by the engine with the holiday / Sunday rules.
+ * For the task rows the team put straight into the Checklist sheet while the Unique Tasks sheet
+ * stayed empty. It ONLY fills Unique Tasks: no Checklist row is changed, moved or deleted.
+ *   - One master per doer + task + frequency (a master that already exists is never duplicated).
+ *   - First Date = earliest planned date of that task; Proof Required and the E1st..E4th weekday
+ *     come from that first row; Status = Active.
+ *   - Last Generated = the LATEST planned date of that task (future rows included), so the engine
+ *     creates new rows only after the team's last row and never a second row for the same day.
+ *   - Skipped (listed in the log): the doer is not in Checklist Doers, the task was stopped (its last row
+ *     is older than one period plus a margin), unknown frequency, no planned date, or the row is Deleted.
+ *   - Frequency short codes (D, W, F, M, Q, Y) and any letter case are accepted.
+ *   - Planned / Actual dates whose day and month were swapped while pasting must be repaired first with
+ *     tempFixChecklistDates() / tempFixChecklistDatesApply(); the Apply builder refuses to run until then.
  *
  * How to use (Apps Script editor, Run):
- *   1. tempBuildUniqueTasksFromChecklist()       -> DRY RUN: only writes to the log what it would do
- *   2. tempBuildUniqueTasksFromChecklistApply()  -> creates the masters, then generates their rows
- *   3. If the log says "run tempBuildUniqueTasksFromChecklistApply() again", run it again: it goes on
- *      where it stopped (masters that already exist are skipped).
- * Delete these two functions after use.
+ *   1. tempFixChecklistDates()                   -> DRY RUN of the date repair (log only)
+ *   2. tempFixChecklistDatesApply()              -> repairs the swapped dates (runs only once)
+ *   3. tempBuildUniqueTasksFromChecklist()       -> DRY RUN: only writes to the log what it would do
+ *   4. tempBuildUniqueTasksFromChecklistApply()  -> creates the masters in Unique Tasks
+ *   It can be run again safely: masters that already exist are skipped.
+ * Delete this block after use.
  */
 function tempBuildUniqueTasksFromChecklist() {
-  return migrateChecklistToMasters(true);
+  return tempFillUniqueTasks_(true);
 }
 
 function tempBuildUniqueTasksFromChecklistApply() {
   const started = Date.now();
-  const created = migrateChecklistToMasters(false);
-  Logger.log('Masters created in this run: ' + created);
-  // Apps Script stops a run after 6 minutes: generate only if enough time is left
-  if (Date.now() - started > 3 * 60 * 1000) {
-    Logger.log('Time is short. Run tempBuildUniqueTasksFromChecklistApply() again to generate the task rows.');
-    return created;
+  const created = tempFillUniqueTasks_(false);
+  // Monthly / Quarterly / Yearly: create any rows still missing after the team's last row, up to the
+  // normal upfront window (Apps Script stops a run after 6 minutes: skipped when time is short).
+  if (created && Date.now() - started < 3 * 60 * 1000) {
+    const rows = generateUpfrontForExisting();
+    Logger.log('Missing Monthly / Quarterly / Yearly rows created after the last existing row: ' + rows);
+  } else if (created) {
+    Logger.log('Time is short: run generateUpfrontForExisting() once to fill the rest of the window.');
   }
-  const rows = generateUpfrontForExisting();
-  Logger.log('Done. Task rows generated: ' + rows + ' (Monthly / Quarterly / Yearly). Other frequencies are created by the daily run as usual.');
   return created;
+}
+
+function tempFillUniqueTasks_(dryRun) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    const today = recToday_();
+    const ctx = loadContext_();
+    const masterKeys = {};
+    readMasterRows_().forEach(function (m) { masterKeys[recKey_(m.name, m.task, m.freq, '')] = true; });
+
+    const C = getChecklistColumns_();
+    Logger.log('Checklist columns used: Name=' + tempColLetter_(C.name) + ', Task=' + tempColLetter_(C.task) +
+               ', Freq=' + tempColLetter_(C.freq) + ', Planned=' + tempColLetter_(C.planned) +
+               ', Action=' + tempColLetter_(C.action));
+
+    const groups = {};
+    let existing = 0;
+    const skip = { deleted: 0, noName: 0, noTask: 0, noDate: 0, badFreq: 0 };
+    const samples = { noDate: {}, badFreq: {} };
+    const rawRows = readRows_(true);
+    rawRows.forEach(function (item) {
+      const t = toTask_(item);
+      if (t.deleted) { skip.deleted++; return; }
+      if (!t.name.trim()) { skip.noName++; return; }
+      if (!t.task.trim()) { skip.noTask++; return; }
+      const freq = tempNormFreq_(t.freq);
+      if (!freq) { skip.badFreq++; samples.badFreq[String(t.freq)] = item.row; return; }
+      const planned = t.plannedMs !== null ? new Date(t.plannedMs) : tempParseDate_(item.v[C.planned - 1]);
+      if (!planned) { skip.noDate++; samples.noDate[String(item.v[C.planned - 1])] = item.row; return; }
+      t.freq = freq;
+      t.plannedMs = planned.getTime();
+      const key = recKey_(t.name, t.task, freq, '');
+      if (masterKeys[key]) { existing++; return; }
+      (groups[key] = groups[key] || []).push(t);
+    });
+    Logger.log('Checklist rows read: ' + rawRows.length + ' | marked Deleted: ' + skip.deleted +
+               ' | no Name: ' + skip.noName + ' | no Task: ' + skip.noTask +
+               ' | unknown Freq: ' + skip.badFreq + ' | Planned date not readable: ' + skip.noDate);
+    tempLogSamples_('Unknown Freq values (value -> first row)', samples.badFreq);
+    tempLogSamples_('Planned values that are not a date (value -> first row)', samples.noDate);
+
+    const inputs = [];
+    let noDoer = 0, old = 0, logged = 0;
+    const log = function (msg) { if (logged++ < 300) Logger.log(msg); };
+    Object.keys(groups).forEach(function (key) {
+      const rows = groups[key].sort(function (a, b) { return a.plannedMs - b.plannedMs; });
+      const first = rows[0];
+      const lastRow = rows[rows.length - 1];
+      const doer = findDoer_(ctx.doers, first.name);
+      if (!doer) { noDoer++; log('SKIP (doer not in Checklist Doers): ' + first.name + ' | ' + first.task + ' | ' + first.freq); return; }
+      // A task whose last row is older than its grace period was stopped (or renamed): no master, so
+      // the engine never fills the gap between that old row and today.
+      const graceDays = TEMP_STOPPED_GRACE_DAYS_[first.freq] || 62;
+      if (lastRow.plannedMs < today.getTime() - graceDays * 86400000) {
+        old++; log('SKIP (stopped: last row ' + recIso_(new Date(lastRow.plannedMs)) + '): ' +
+                   first.name + ' | ' + first.task + ' | ' + first.freq + ' | rows ' + rows.length); return;
+      }
+      const firstDate = new Date(first.plannedMs);
+      const lastDate = new Date(lastRow.plannedMs);
+      inputs.push({
+        doer: doer,
+        task: first.task.trim(),
+        freq: first.freq.trim(),
+        planned: firstDate,
+        proofReq: first.proofReq ? 'Yes' : 'No',
+        weekday: firstDate.getDay(),
+        subtasks: [],
+        lastGenerated: lastDate,
+        sundayOk: false,
+        holidayOk: false
+      });
+      log('WILL CREATE: ' + doer.name + ' | ' + first.task + ' | ' + first.freq + ' | first ' + recIso_(firstDate) +
+          ' | last row ' + recIso_(lastDate) + ' | rows ' + rows.length);
+    });
+    if (logged > 300) Logger.log('(' + (logged - 300) + ' more lines not shown)');
+
+    Logger.log((dryRun ? '[DRY RUN] ' : '') + 'Masters to create: ' + inputs.length +
+               ' | skipped, doer not in Checklist Doers: ' + noDoer + ' | skipped, stopped (no recent row): ' + old +
+               ' | Checklist rows whose master already exists: ' + existing + ' | Checklist rows changed: 0');
+    const swapped = tempDatesLookSwapped_();
+    if (swapped) {
+      Logger.log('WARNING: ' + swapped + ' Run tempFixChecklistDates() (dry run) and tempFixChecklistDatesApply() first, ' +
+                 'then run this again: the dates above are not reliable until then.');
+      if (!dryRun) return 0;
+    }
+    if (dryRun) { Logger.log('Nothing changed. Run tempBuildUniqueTasksFromChecklistApply() to create them.'); return inputs.length; }
+    if (!inputs.length) return 0;
+
+    recAppendMasters_(inputs);
+    recRefreshMasters_({});
+    bumpDataVersion_();
+    Logger.log('Unique Tasks filled: ' + inputs.length + ' masters created.');
+    return inputs.length;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Column number -> letter, for the log. */
+function tempColLetter_(n) {
+  let s = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + (x - 1) % 26) + s;
+  return s || '?';
+}
+
+/** Logs up to 20 distinct sample values. */
+function tempLogSamples_(title, map) {
+  const keys = Object.keys(map);
+  if (!keys.length) return;
+  Logger.log(title + ': ' + keys.slice(0, 20).map(function (k) { return '"' + k + '" -> row ' + map[k]; }).join(' | ') +
+             (keys.length > 20 ? ' | (' + (keys.length - 20) + ' more)' : ''));
+}
+
+/** Frequency in any case or common spelling -> the system value, or '' when unknown. */
+function tempNormFreq_(value) {
+  const s = String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!s) return '';
+  for (let i = 0; i < CONFIG.FREQUENCIES.length; i++) {
+    if (CONFIG.FREQUENCIES[i].toLowerCase() === s) return CONFIG.FREQUENCIES[i];
+  }
+  const aliases = {
+    d: 'Daily', day: 'Daily', everyday: 'Daily',
+    w: 'Weekly', week: 'Weekly',
+    f: 'Fortnightly', fortnight: 'Fortnightly', fortnigthly: 'Fortnightly', biweekly: 'Fortnightly',
+    m: 'Monthly', month: 'Monthly',
+    q: 'Quarterly', quarter: 'Quarterly', quaterly: 'Quarterly', halfyearly: 'Quarterly',
+    y: 'Yearly', year: 'Yearly', annual: 'Yearly', annually: 'Yearly',
+    e1: 'E1st', e2: 'E2nd', e3: 'E3rd', e4: 'E4th'
+  };
+  return aliases[s] || '';
+}
+
+/** Extra date formats seen in pasted data: dd-mm-yyyy, dd.mm.yyyy, dd-MMM-yyyy, "15 Dec 2026", serial numbers. */
+function tempParseDate_(value) {
+  if (typeof value === 'number' && value > 20000 && value < 80000) {
+    return startOfDay_(new Date(Math.round((value - 25569) * 86400000) + new Date().getTimezoneOffset() * 60000));
+  }
+  const text = String(value || '').trim();
+  if (!text) return null;
+  let m = text.match(/^(\d{1,2})[-.\/](\d{1,2})[-.\/](\d{2,4})/);
+  if (m) return makeDate_(m[3].length === 2 ? '20' + m[3] : m[3], m[2], m[1]);
+  const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  m = text.match(/^(\d{1,2})[-\s.\/]*([a-z]{3})[a-z]*[-\s.\/,]*(\d{2,4})/i);
+  if (m && months.indexOf(m[2].toLowerCase()) !== -1) {
+    return makeDate_(m[3].length === 2 ? '20' + m[3] : m[3], months.indexOf(m[2].toLowerCase()) + 1, m[1]);
+  }
+  const d = new Date(text);
+  return isNaN(d.getTime()) ? null : startOfDay_(d);
+}
+
+/** Days after the last row before a task counts as stopped. */
+const TEMP_STOPPED_GRACE_DAYS_ = {
+  Daily: 7, Weekly: 14, Fortnightly: 30, Monthly: 62, Quarterly: 200, Yearly: 400,
+  E1st: 62, E2nd: 62, E3rd: 62, E4th: 62
+};
+
+const TEMP_DATES_FIXED_PROP_ = 'TEMP_CHECKLIST_DATES_FIXED';
+
+/*
+ * Date repair. While the data was pasted, every date whose day was 12 or less was read the American
+ * way (month first): 05/03/2026 (5 March) became 3 May. Dates with a day above 12 could not be read
+ * that way and stayed as text ("13/03/2026 00:00:00"). Proof in the data: not one real date cell
+ * has a day above 12, and swapping makes every task's rows run in date order.
+ *   - Planned: every real date cell is swapped back (day <-> month); text dates become real dates.
+ *   - Actual: a real date is swapped back only when the swapped value is closer to the row's Planned
+ *     date (completion times written by the app itself stay as they are); text becomes a real date.
+ * It runs only once (a Script property records it), because a second run would swap the dates again.
+ */
+function tempFixChecklistDates() {
+  return tempFixChecklistDates_(true);
+}
+
+function tempFixChecklistDatesApply() {
+  return tempFixChecklistDates_(false);
+}
+
+function tempFixChecklistDates_(dryRun) {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty(TEMP_DATES_FIXED_PROP_)) {
+    Logger.log('The dates were already repaired on ' + props.getProperty(TEMP_DATES_FIXED_PROP_) +
+               '. Nothing changed (a second run would swap them again).');
+    return 0;
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    const sheet = getSheet_(CONFIG.CHECKLIST_SHEET);
+    const C = getChecklistColumns_();
+    const last = checklistUsedLastRow_(sheet);
+    if (last < CONFIG.DATA_START_ROW) { Logger.log('The Checklist sheet has no rows.'); return 0; }
+    const n = last - CONFIG.DATA_START_ROW + 1;
+    const pRange = sheet.getRange(CONFIG.DATA_START_ROW, C.planned, n, 1);
+    const aRange = sheet.getRange(CONFIG.DATA_START_ROW, C.actual, n, 1);
+    const planned = pRange.getValues();
+    const actual = aRange.getValues();
+
+    const stats = { pSwapped: 0, pText: 0, pBad: 0, aSwapped: 0, aKept: 0, aText: 0, aBad: 0 };
+    const samples = [];
+    const badSamples = {};
+    for (let i = 0; i < n; i++) {
+      const row = CONFIG.DATA_START_ROW + i;
+      const p0 = planned[i][0];
+      let p1 = p0;
+      if (p0 instanceof Date && !isNaN(p0.getTime())) {
+        if (p0.getDate() <= 12) { p1 = tempSwapDayMonth_(p0); stats.pSwapped++; }
+      } else if (String(p0).trim() !== '') {
+        p1 = tempTextDate_(p0);
+        if (p1) stats.pText++; else { stats.pBad++; badSamples['Planned "' + p0 + '"'] = row; p1 = p0; }
+      }
+      planned[i][0] = p1;
+
+      const a0 = actual[i][0];
+      let a1 = a0;
+      if (a0 instanceof Date && !isNaN(a0.getTime())) {
+        if (a0.getDate() <= 12) {
+          const swappedA = tempSwapDayMonth_(a0);
+          const ref = p1 instanceof Date ? p1.getTime() : null;
+          if (ref === null || Math.abs(swappedA.getTime() - ref) < Math.abs(a0.getTime() - ref)) {
+            a1 = swappedA; stats.aSwapped++;
+          } else {
+            stats.aKept++;
+          }
+        }
+      } else if (String(a0).trim() !== '') {
+        a1 = tempTextDate_(a0);
+        if (a1) stats.aText++; else { stats.aBad++; badSamples['Actual "' + a0 + '"'] = row; a1 = a0; }
+      }
+      actual[i][0] = a1;
+
+      if (samples.length < 15 && (p1 !== p0 || a1 !== a0)) {
+        samples.push('row ' + row + ': Planned ' + tempShow_(p0) + ' -> ' + tempShow_(p1) +
+                     (a1 !== a0 ? ' | Actual ' + tempShow_(a0) + ' -> ' + tempShow_(a1) : ''));
+      }
+    }
+
+    Logger.log((dryRun ? '[DRY RUN] ' : '') + 'Rows checked: ' + n +
+               ' | Planned swapped back: ' + stats.pSwapped + ' | Planned text made a date: ' + stats.pText +
+               ' | Planned not readable (left as is): ' + stats.pBad +
+               ' | Actual swapped back: ' + stats.aSwapped + ' | Actual kept (app time): ' + stats.aKept +
+               ' | Actual text made a date: ' + stats.aText + ' | Actual not readable (left as is): ' + stats.aBad);
+    samples.forEach(function (s) { Logger.log('  ' + s); });
+    tempLogSamples_('Values that are not a date (left as is)', badSamples);
+    if (dryRun) { Logger.log('Nothing changed. Run tempFixChecklistDatesApply() to repair the dates.'); return n; }
+
+    if (pRange.getFormulas().some(function (r) { return r[0]; }) ||
+        aRange.getFormulas().some(function (r) { return r[0]; })) {
+      throw new Error('The Planned or Actual column contains formulas: nothing changed. Remove the formulas first.');
+    }
+    pRange.setValues(planned);
+    aRange.setValues(actual);
+    pRange.setNumberFormat('dd/MM/yyyy');
+    aRange.setNumberFormat('dd/MM/yyyy HH:mm:ss');
+    SpreadsheetApp.flush();
+    props.setProperty(TEMP_DATES_FIXED_PROP_, new Date().toISOString());
+    bumpDataVersion_();
+    Logger.log('Dates repaired in ' + n + ' rows. Now run tempBuildUniqueTasksFromChecklist().');
+    return n;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Same date and time with day and month exchanged (3 May -> 5 March). */
+function tempSwapDayMonth_(d) {
+  return new Date(d.getFullYear(), d.getDate() - 1, d.getMonth() + 1,
+                  d.getHours(), d.getMinutes(), d.getSeconds());
+}
+
+/** "13/03/2026", "13/03/2026 10:52:30" (day first) -> Date, or null. */
+function tempTextDate_(value) {
+  const m = String(value).trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!m) return null;
+  const day = makeDate_(m[3], m[2], m[1]);
+  if (!day) return null;
+  if (m[4] !== undefined) day.setHours(+m[4], +m[5], +(m[6] || 0));
+  return day;
+}
+
+function tempShow_(v) {
+  return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm') : '"' + v + '"';
+}
+
+/**
+ * Returns a warning text when the Planned dates still look swapped (many real dates and not one with a
+ * day above 12), or '' when they look fine or were already repaired.
+ */
+function tempDatesLookSwapped_() {
+  if (PropertiesService.getScriptProperties().getProperty(TEMP_DATES_FIXED_PROP_)) return '';
+  const sheet = getSheet_(CONFIG.CHECKLIST_SHEET);
+  const last = checklistUsedLastRow_(sheet);
+  if (last < CONFIG.DATA_START_ROW) return '';
+  const vals = sheet.getRange(CONFIG.DATA_START_ROW, getChecklistColumns_().planned, last - CONFIG.DATA_START_ROW + 1, 1).getValues();
+  let dates = 0, high = 0;
+  vals.forEach(function (r) {
+    if (r[0] instanceof Date && !isNaN(r[0].getTime())) { dates++; if (r[0].getDate() > 12) high++; }
+  });
+  return dates >= 50 && high === 0
+    ? dates + ' Planned dates exist and none has a day above 12, so day and month look swapped.'
+    : '';
+}
+
+/* ---------- Checklist: one-time copy of "Checklist Doers" into the Central Dashboard ---------- */
+
+/** DRY RUN: shows what would be copied from Checklist Doers to the Central Dashboard. */
+function copyChecklistDoersToHub() {
+  return copyChecklistDoersToHub_(true);
+}
+
+/** Copies Checklist Doers into the Central Dashboard "Users" / "User_Access" sheets. */
+function copyChecklistDoersToHubApply() {
+  return copyChecklistDoersToHub_(false);
+}
+
+function copyChecklistDoersToHub_(dryRun) {
+  const people = readLocalDoers_().map(function (d) {
+    return {
+      name: d.name, email: d.email, password: d.password, dept: d.dept,
+      phone: d.phone, designation: d.designation, company: d.company, location: d.location,
+      manager: d.manager,
+      access: d.roleLabel === 'Both' ? 'both' : (d.roleLabel === 'Admin' ? 'admin' : 'doer')
+    };
+  });
+  const out = hubDirImport_(people, dryRun);
+  hubDirLogImport_(out, dryRun);
+  if (!dryRun) { DOERS_CACHE_ = null; bumpDataVersion_(); }
+  return out.created + out.updated + out.accessAdded;
 }
