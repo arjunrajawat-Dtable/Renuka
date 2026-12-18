@@ -387,7 +387,7 @@ const APP = {
   MAX_FAILS     : 5,
   LOCK_SECONDS  : 600,
   MIN_PASSWORD  : 6,
-  SCAN_ROWS     : 15,
+  SCAN_ROWS     : 30,
   LOGO_FILE_ID  : '1oDojfE6h_edMTF6d5VdXHHA6AFxf8sgn'   // Google Drive file ID of the SRG logo (Renuka Drive)
 };
 
@@ -521,7 +521,8 @@ function readSystems_() {
       order: Number(r[7]) || 9999,
       active: String(r[8]).trim().toLowerCase() !== 'no',
       sheetId: String(r[9] || '').trim(),
-      tab: String(r[10] || '').trim()
+      tab: String(r[10] || '').trim(),
+      syncResult: String(r[12] || '').trim()
     };
   }).filter(function (s) { return s.name; })
     .sort(function (a, b) { return a.order - b.order || a.name.localeCompare(b.name); });
@@ -535,7 +536,7 @@ function readAccess_() {
     return {
       user: String(r[0]).trim(),
       system: String(r[1]).trim(),
-      role: ({ admin: 'admin', both: 'both' })[String(r[2]).trim().toLowerCase()] || 'doer',
+      role: ({ admin: 'admin', both: 'admin' })[String(r[2]).trim().toLowerCase()] || 'doer',   // old "both" rows are treated as Admin
       steps: String(r[3] || '').trim() || HUB.ALL_STEPS
     };
   }).filter(function (a) { return a.user && a.system; });
@@ -624,15 +625,16 @@ function changePassword(token, oldPassword, newPassword) {
 
 /* ============================ DASHBOARD ========================= */
 
-/* Role fields of a launch token (same contract as Duragrace):
-   - "Doer + Admin" grant, Doer view (also the first launch): r='admin', v='both',  tg=1
-   - "Doer + Admin" grant, Admin view:                         r='admin', v='admin', tg=1
-   - single-role grant ('admin' or 'doer'):                    r=v=role,             tg=0
+/* Role fields of a launch token.
+   Admin grant now ALWAYS carries the Doer/Admin switch (there is no separate "Doer + Admin" role):
+   - Admin grant, Admin view (default): r='admin', v='admin', tg=1
+   - Admin grant, Doer view:            r='admin', v='both',  tg=1
+   - Doer grant:                        r='doer',  v='doer',  tg=0
    tg=1 tells the child system that the user may switch between the Doer and Admin views. */
 function launchRoleFields_(a, view) {
   const role = a ? a.role : 'admin';
-  if (role === 'both') return { r: 'admin', v: view === 'admin' ? 'admin' : 'both', tg: 1 };
-  return { r: role, v: role, tg: 0 };
+  if (role === 'doer') return { r: 'doer', v: 'doer', tg: 0 };
+  return { r: 'admin', v: view === 'doer' ? 'both' : 'admin', tg: 1 };
 }
 
 /* Signed link for one system. The child system verifies the token with the same secret.
@@ -670,7 +672,7 @@ function getMyDashboard(token) {
       id: s.id, name: s.name, category: s.category || 'General', icon: s.icon,
       description: s.description, openIn: s.openIn,
       role: a.role, steps: a.steps,
-      launch: (maint && u.role !== 'admin') ? '' : launchUrl_(u, s, a, exp, 'doer'),
+      launch: (maint && u.role !== 'admin') ? '' : launchUrl_(u, s, a, exp, a.role === 'admin' ? 'admin' : 'doer'),
       maint: maint
     });
   });
@@ -722,7 +724,7 @@ function manageData_() {
     systems: readSystems_().map(function (s) {
       return {
         id: s.id, name: s.name, category: s.category, icon: s.icon, url: s.url, description: s.description,
-        openIn: s.openIn, order: s.order === 9999 ? '' : s.order, active: s.active, sheetId: s.sheetId, tab: s.tab
+        openIn: s.openIn, order: s.order === 9999 ? '' : s.order, active: s.active, sheetId: s.sheetId, tab: s.tab, syncResult: s.syncResult
       };
     }),
     steps: readSteps_(),
@@ -833,7 +835,7 @@ function saveAccess(token, userName, items) {
     (items || []).forEach(function (it) {
       const name = valid[sysKey_(it.system)];
       if (!name) return;
-      const role = (it.role === 'admin' || it.role === 'both') ? it.role : 'doer';
+      const role = (it.role === 'admin' || it.role === 'both') ? 'admin' : 'doer';   // "both" is saved as Admin
       keep.push([user.userName, name, role, cleanStepsText_(it.steps), admin.userName, now]);
     });
 
@@ -912,12 +914,17 @@ function cleanStep_(v) {
   return String(v || '').replace(/\s+/g, ' ').trim();
 }
 
-/* Scans EVERY tab of the file (or only tabName if given) and collects all steps in sheet order. */
+/* Scans EVERY tab of the file (or only tabName if given) and collects all steps in sheet order.
+   1) label with a title ("STEP 1 - ORDER CONFIRMATION")  -> the label is the step name   (O2D FMS)
+   2) plain label ("Step-1") + a "What" row                -> the "What" text is the step name (E2O FMS, KARIGAR FMS)
+   3) plain label and no "What" row                        -> the label itself is the step name */
 function extractStepsFromSpreadsheet_(file, tabName) {
   const tabs = tabName ? [file.getSheetByName(tabName)].filter(Boolean) : file.getSheets();
   const allSteps = [];
   const seen = {};
   let usedTab = '';
+  // "Step-1", "Step 2", "STEP 3" and also "STEP 1 — ORDER CONFIRMATION" (number followed by a title)
+  const stepRe = /^step\s*[-:._]?\s*\d+(?:\s*[-\u2013\u2014:.|]+\s*(.+))?$/i;
 
   for (let t = 0; t < tabs.length; t++) {
     const sheet = tabs[t];
@@ -926,24 +933,35 @@ function extractStepsFromSpreadsheet_(file, tabName) {
     if (!rows || !cols) continue;
     const v = sheet.getRange(1, 1, rows, cols).getDisplayValues();
 
+    // "What" row: first column is best, otherwise any cell of the row
     let whatRow = -1;
-    for (let k = 0; k < rows; k++) {
-      if (String(v[k][0]).trim().toLowerCase() === 'what') { whatRow = k; break; }
+    for (let k = 0; k < rows && whatRow < 0; k++) {
+      if (String(v[k][0]).trim().toLowerCase() === 'what') whatRow = k;
     }
-    if (whatRow < 0) continue;
+    for (let k = 0; k < rows && whatRow < 0; k++) {
+      for (let c = 0; c < cols; c++) {
+        if (String(v[k][c]).trim().toLowerCase() === 'what') { whatRow = k; break; }
+      }
+    }
 
     for (let r = 0; r < rows; r++) {
       const hits = [];
       for (let c = 0; c < cols; c++) {
-        if (/^step\s*[-:.]?\s*\d+$/i.test(String(v[r][c]).trim())) hits.push(c);
+        if (stepRe.test(cleanStep_(v[r][c]))) hits.push(c);
       }
       if (!hits.length) continue;
 
       hits.forEach(function (c, i) {
         const from = i ? hits[i - 1] + 1 : 0;
+        const label = cleanStep_(v[r][c]);
+        const titled = stepRe.exec(label);
         let nm = '';
-        for (let col = c; col >= from && !nm; col--) nm = cleanStep_(v[whatRow][col]);
-        if (!nm) return;
+        if (titled && titled[1]) {
+          nm = label;                                   // label already has a title: "STEP 1 - ORDER CONFIRMATION"
+        } else if (whatRow >= 0) {
+          for (let col = c; col >= from && !nm; col--) nm = cleanStep_(v[whatRow][col]);   // name from the "What" row
+        }
+        if (!nm) nm = label;
         const key = nm.toLowerCase();
         if (!seen[key]) {
           seen[key] = 1;
@@ -981,6 +999,23 @@ function addStepsToCatalog_(system, steps) {
   return rows.length;
 }
 
+/* Reads the steps of ONE system from its source sheet and stores them. Returns a plain-text result. */
+function syncOneSystem_(s) {
+  if (!s.sheetId) return { ok: false, msg: 'Source Sheet ID not added' };
+  try {
+    const file = SpreadsheetApp.openById(s.sheetId);
+    const res  = extractStepsFromSpreadsheet_(file, s.tab);
+    if (!res) {
+      return { ok: false, msg: 'No "Step 1, Step 2..." header found in the first ' + APP.SCAN_ROWS + ' rows' + (s.tab ? ' of tab "' + s.tab + '"' : '') };
+    }
+    const added = replaceStepsForSystem_(s.name, res.steps);
+    return { ok: true, count: res.steps.length,
+             msg: res.steps.length + ' steps found in tab "' + res.tab + '" (' + added + ' new): ' + res.steps.join(' | ') };
+  } catch (e) {
+    return { ok: false, msg: 'Cannot open the sheet: ' + e.message };
+  }
+}
+
 function syncStepsFromSheets(token) {
   const admin = requireAdmin_(token);
   const sh = ss_().getSheetByName(HUB.SYSTEMS_SHEET);
@@ -988,29 +1023,24 @@ function syncStepsFromSheets(token) {
   const report = [];
 
   systems.forEach(function (s) {
-    let msg;
-    if (!s.sheetId) {
-      msg = 'Source Sheet ID not added';
-    } else {
-      try {
-        const file = SpreadsheetApp.openById(s.sheetId);
-        const res  = extractStepsFromSpreadsheet_(file, s.tab);
-        if (!res) {
-          msg = 'No "Step 1, Step 2..." header found in the first ' + APP.SCAN_ROWS + ' rows' + (s.tab ? ' of tab "' + s.tab + '"' : '');
-        } else {
-          const added = replaceStepsForSystem_(s.name, res.steps);
-          msg = res.steps.length + ' steps found in tab "' + res.tab + '" (' + added + ' new): ' + res.steps.join(' | ');
-        }
-      } catch (e) {
-        msg = 'Cannot open the sheet: ' + e.message;
-      }
-    }
-    sh.getRange(s.row, 12, 1, 2).setValues([[new Date(), msg]]);
-    report.push(s.name + ': ' + msg);
+    const r = syncOneSystem_(s);
+    sh.getRange(s.row, 12, 1, 2).setValues([[new Date(), r.msg]]);
+    report.push(s.name + ': ' + r.msg);
   });
 
   logEvent_(admin.userName, 'Synced steps from sheets', '', systems.length + ' systems');
   return { report: report, data: manageData_() };
+}
+
+/* Used by the Access window: loads the steps of one system on demand (admin only). */
+function syncSystemSteps(token, systemName) {
+  const admin = requireAdmin_(token);
+  const s = readSystems_().filter(function (x) { return sysKey_(x.name) === sysKey_(systemName); })[0];
+  if (!s) throw new Error('System not found.');
+  const r = syncOneSystem_(s);
+  ss_().getSheetByName(HUB.SYSTEMS_SHEET).getRange(s.row, 12, 1, 2).setValues([[new Date(), r.msg]]);
+  logEvent_(admin.userName, 'Synced steps from sheets', s.name, r.msg.slice(0, 200));
+  return { ok: r.ok, message: r.msg, data: manageData_() };
 }
 
 /* ============================ SEED SYSTEMS ====================== */
@@ -1241,16 +1271,16 @@ function deleteSystem(token, systemId) {
 /* ===================== ACCESS SHEET: role "both" and safe access rows ===================== */
 
 function accessRoleRule_() {
-  return listRule_(['admin', 'doer', 'both'], 'Role of this user inside this system. both = Doer + Admin (Checklist only).');
+  return listRule_(['admin', 'doer'], 'Role of this user inside this system. admin = Admin with the Doer/Admin switch.');
 }
 
-/* The Role column must accept "both", otherwise the sheet rejects it when "Doer + Admin" is saved. */
+/* Old sheets accepted "both". When the rule still contains it, replace it with the new admin/doer rule. */
 function ensureAccessRoleValidation_(sh) {
   try {
     const cur = sh.getRange(2, 3).getDataValidation();
-    if (!cur) return;
+    if (!cur) { sh.getRange(2, 3, HUB.MAX_ROWS, 1).setDataValidation(accessRoleRule_()); return; }
     const flat = [].concat.apply([], cur.getCriteriaValues() || []).map(String);
-    if (flat.indexOf('both') !== -1) return;
+    if (flat.indexOf('both') === -1) return;
     sh.getRange(2, 3, HUB.MAX_ROWS, 1).setDataValidation(accessRoleRule_());
   } catch (e) { Logger.log('Access role validation not updated: ' + e); }
 }
@@ -1260,7 +1290,7 @@ function fixAccessSheetValidation() {
   const sh = ss_().getSheetByName(HUB.ACCESS_SHEET);
   if (!sh) throw new Error('User_Access sheet not found.');
   sh.getRange(2, 3, HUB.MAX_ROWS, 1).setDataValidation(accessRoleRule_());
-  Logger.log('User_Access Role column now accepts: admin, doer, both.');
+  Logger.log('User_Access Role column now accepts: admin, doer.');
 }
 
 /* Replaces ALL steps of one system with the steps found in its sheet.
@@ -1278,4 +1308,55 @@ function replaceStepsForSystem_(system, steps) {
   const rows = unique.map(function (s, i) { return [system, s, i + 1, 'Yes']; });
   if (rows.length) sh.getRange(Math.max(sh.getLastRow(), 1) + 1, 1, rows.length, 4).setValues(rows);
   return rows.length;
+}
+
+
+/* Run once from the editor (optional): converts old "both" (Doer + Admin) rows of User_Access to "admin". */
+function migrateBothToAdmin() {
+  const sh = ss_().getSheetByName(HUB.ACCESS_SHEET);
+  if (!sh) throw new Error('User_Access sheet not found.');
+  const last = sh.getLastRow();
+  let n = 0;
+  if (last >= 2) {
+    const rng = sh.getRange(2, 3, last - 1, 1);
+    const vals = rng.getValues().map(function (r) {
+      if (String(r[0]).trim().toLowerCase() === 'both') { n++; return ['admin']; }
+      return [r[0]];
+    });
+    if (n) rng.setValues(vals);
+  }
+  fixAccessSheetValidation();
+  Logger.log('Rows changed from "both" to "admin": ' + n);
+}
+
+/* ===================== SOURCE SHEETS OF THE SRG SYSTEMS ===================== */
+
+/* Run once from the editor. Writes the Source Sheet ID of each system (links are fine, the ID is cut out of them)
+   and then reads the steps of every system that has a step header. Systems not found in the Systems sheet are listed in the log.
+   Checklist and Delegation are task sheets without "Step 1, Step 2" headers: they simply get no steps (the user gets the whole system). */
+function setSourceSheetsAndSync() {
+  const links = {
+    'E2O FMS'    : 'https://docs.google.com/spreadsheets/d/1bHZ-PftPduO0dQCloc7-WEwhL6Smj4P6XIbrF4T4khQ/edit',
+    'O2D FMS'    : 'https://docs.google.com/spreadsheets/d/1wJd3Kk3c-ZfAGA2-u7E0wJ3UDZYQfZ5Rg6rb3nrhpDg/edit',
+    'KARIGAR FMS': 'https://docs.google.com/spreadsheets/d/1R_BRW8XVCvAldTDzwyv_YGZnvSbLzHENlIspAnuhDiQ/edit',
+    'Checklist'  : 'https://docs.google.com/spreadsheets/d/1wI8zEPR6qLKksSuWfcrwoiXkuDMd3Gsyh8rWzfv3bTA/edit',
+    'Delegation' : 'https://docs.google.com/spreadsheets/d/1Rm4yNBTaRuJ-pbUPlztB9zfIET2mLPlUJYwwqbu81ec/edit'
+  };
+  const sh = ss_().getSheetByName(HUB.SYSTEMS_SHEET) || getSystemsSheet_();
+  const list = readSystems_();
+  const found = {};
+  list.forEach(function (s) {
+    Object.keys(links).forEach(function (name) {
+      if (sysKey_(name) !== sysKey_(s.name)) return;
+      found[name] = 1;
+      sh.getRange(s.row, 10).setNumberFormat('@').setValue(sheetIdFrom_(links[name]));
+      s.sheetId = sheetIdFrom_(links[name]);
+      const r = syncOneSystem_(s);
+      sh.getRange(s.row, 12, 1, 2).setValues([[new Date(), r.msg]]);
+      Logger.log(s.name + ': ' + r.msg);
+    });
+  });
+  Object.keys(links).forEach(function (name) {
+    if (!found[name]) Logger.log('NOT IN THE SYSTEMS SHEET (add it in Manage Systems, then run this again): ' + name);
+  });
 }

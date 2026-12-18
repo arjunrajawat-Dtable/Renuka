@@ -153,12 +153,56 @@ function call(fn, ...args) {
   });
 }
 
+/* ================= BUTTON LOADING STATE =================
+   A server call started right after a click on a .btn shows a spinner on that button until the call
+   ends, so every action button (Save, Done, Approve, Delete ...) shows that it is working. */
+let lastPressedBtn_ = null;
+let lastPressedAt_ = 0;
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.btn');
+  if (b) { lastPressedBtn_ = b; lastPressedAt_ = Date.now(); }
+}, true);
+
+function busyButtonForCall_() {
+  const b = lastPressedBtn_;
+  if (!b || Date.now() - lastPressedAt_ > 1500 || !document.body.contains(b) || b.hasAttribute('data-no-busy')) return null;
+  return b;
+}
+
+function setBtnBusy_(b, on) {
+  if (!b) return;
+  const n = Number(b.dataset.busyCount || 0) + (on ? 1 : -1);
+  b.dataset.busyCount = String(Math.max(n, 0));
+  if (on && n === 1) {
+    b.dataset.wasDisabled = b.disabled ? '1' : '0';
+    b.classList.add('is-busy');
+    b.setAttribute('aria-busy', 'true');
+    b.disabled = true;
+    const s = document.createElement('span');
+    s.className = 'btn-spin';
+    s.setAttribute('aria-hidden', 'true');
+    b.insertBefore(s, b.firstChild);
+  } else if (!on && n <= 0) {
+    b.classList.remove('is-busy');
+    b.removeAttribute('aria-busy');
+    const s = b.querySelector(':scope > .btn-spin');
+    if (s) s.remove();
+    if (b.dataset.wasDisabled !== '1') b.disabled = false;
+    delete b.dataset.busyCount;
+    delete b.dataset.wasDisabled;
+  }
+}
+
 async function api(fn, ...args) {
+  const btn = busyButtonForCall_();
+  setBtnBusy_(btn, true);
   try {
     return await call(fn, ...args);
   } catch (e) {
     if (/Session expired/i.test(e.message)) goTop(BASE);
     throw e;
+  } finally {
+    setBtnBusy_(btn, false);
   }
 }
 

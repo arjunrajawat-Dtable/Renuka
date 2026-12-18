@@ -2337,7 +2337,9 @@ function hubAccount_(hub, embed) {
     user: {
       name: d.name, email: d.email, dept: d.dept,
       realRole: role,   // the hub grant decides (TL from the Doer List is kept for a hub doer)
-      viewMode: role === 'Doer' ? 'doer' : 'admin',
+      // The hub sends v = 'admin' for the Admin view (default for an Admin grant) and v = 'both' when the
+      // user picked the Doer view with the hub's Doer/Admin switch
+      viewMode: (role === 'Doer' || v === 'both') ? 'doer' : 'admin',
       fromHub: true,
       tg: tg,
       hubRole: v,

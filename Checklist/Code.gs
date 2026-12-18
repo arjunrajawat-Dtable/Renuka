@@ -2394,7 +2394,10 @@ function hubRoles_(hubRole, accountRoles) {
   return sortRoles_(roles);
 }
 
-/** View that opens for a hub sign-in: Admin for hub 'admin', otherwise Doer (or the first view held). */
+/**
+ * View that opens for a hub sign-in. An Admin grant opens the Admin view (the hub's default);
+ * v = 'both' is the hub's "Doer view" of an Admin grant, so it opens the Doer view.
+ */
 function hubStartRole_(hubRole, roles) {
   if (hubRole === 'admin' && roles.indexOf('Admin') !== -1) return 'Admin';
   return roles.indexOf('Doer') !== -1 ? 'Doer' : roles[0];

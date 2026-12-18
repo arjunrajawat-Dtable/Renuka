@@ -1572,6 +1572,49 @@ body.hx-dark .brand-name .bn-b{color:#E2C391}
   .dg-header .dg-logo.has-img{height:46px}
   .dg-header .dg-logo.has-img img{height:44px;max-width:56px}
 }
+
+/* =====================================================================
+   ACCESS WINDOW CLEAN-UP (outlines, rim, steps)
+   ===================================================================== */
+/* The glass rim was positioned inside the scrolling modal, so it scrolled away and left a stray curved line. */
+.modal::after{display:none!important}
+.modal{border:1px solid rgba(255,255,255,.9);overflow-x:hidden}
+body.hx-dark .modal{border-color:rgba(255,255,255,.12)}
+.modal :focus-visible{outline:none}
+.modal input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;accent-color:var(--maroon);border-radius:5px}
+.modal input[type=checkbox]:focus-visible{outline:2px solid rgba(110,42,55,.4);outline-offset:2px}
+.modal select:focus-visible,.modal input:not([type=checkbox]):focus-visible,.modal textarea:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(183,110,121,.2);border-color:rgba(110,42,55,.45)}
+.modal .btn:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(183,110,121,.28)}
+
+.ac-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:4px 0 14px}
+.fx-acbar{border:1px solid rgba(110,42,55,.14)!important;border-radius:18px;padding:12px 14px;gap:10px 18px}
+.fx-acgrp{gap:8px}
+.fx-acbar .fx-sel{min-width:150px}
+body.hx-dark .fx-acbar{border-color:rgba(255,255,255,.12)!important}
+
+.ac-sys{border:1px solid rgba(110,42,55,.12);border-radius:18px;margin-bottom:12px;overflow:hidden;background:rgba(255,255,255,.5);box-shadow:0 4px 14px rgba(110,42,55,.05)}
+.ac-sys.on{border-color:rgba(110,42,55,.28)}
+.ac-head{padding:12px 16px;gap:14px;background:rgba(251,240,236,.7)}
+.ac-head label{gap:12px}
+.ac-head select{height:38px;min-width:130px;border-radius:999px;padding:0 14px;cursor:pointer}
+.ac-body{padding:12px 16px 16px;border-top:1px solid rgba(110,42,55,.08)}
+.ac-allrow{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:var(--maroon-3,#6E2A37);cursor:pointer;margin-bottom:10px}
+.ac-steps-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--text-muted);margin-bottom:10px}
+.ac-steps-btns{display:flex;gap:6px}
+.btn-xs{min-height:28px;padding:3px 12px;font-size:11.5px}
+.ac-steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:0;transition:opacity .2s}
+.ac-steps label{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;border:1px solid rgba(110,42,55,.12);background:rgba(255,255,255,.7);font-size:12.5px;font-weight:600;cursor:pointer;line-height:1.3;transition:background .15s,border-color .15s}
+.ac-steps label:hover{border-color:rgba(110,42,55,.3)}
+.ac-steps label:has(input:checked){background:rgba(183,110,121,.14);border-color:rgba(110,42,55,.35)}
+.ac-steps label span{min-width:0;overflow-wrap:anywhere}
+.ac-steps.dim{opacity:.6}
+.ac-steps.off{opacity:1;pointer-events:auto}
+.ac-warn{color:var(--bad);font-weight:600;margin-bottom:8px}
+body.hx-dark .ac-sys{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.1)}
+body.hx-dark .ac-steps label{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.1)}
+body.hx-dark .ac-steps label:has(input:checked){background:rgba(217,185,140,.16);border-color:rgba(217,185,140,.4)}
+body.hx-dark .ac-allrow{color:#E2C391}
+@media (max-width:700px){.ac-steps{grid-template-columns:1fr}.ac-head select{min-width:110px}}
 </style>
 </head>
 <body>
@@ -1626,7 +1669,6 @@ body.hx-dark .brand-name .bn-b{color:#E2C391}
       <div class="dg-titles"><small id="hdrClient" class="brand-name"></small><h1 id="hdrTitle"></h1></div>
     </div>
     <div class="dg-right">
-      <button type="button" class="hdr-btn hx-hb" id="hxThemeBtn" title="Dark mode" aria-label="Dark mode" aria-pressed="false"></button>
       <button type="button" class="hdr-btn" id="hxHelpBtn" data-hx="help" title="Help and feedback">Help</button>
       <button type="button" class="hdr-btn" id="palBtn" title="Search systems and actions (Ctrl+K)">Search <kbd>Ctrl K</kbd></button>
       <div class="dg-date" id="dgDate"></div>
@@ -2463,7 +2505,7 @@ function tbItem(key, svg, label, closable) {
 }
 function viewToggleHtml() {
   var t = tabs.filter(function (x) { return x.key === activeTab; })[0], s = t ? sysById(t.id) : null;
-  if (!t || !s || s.role !== 'both') return '';
+  if (!t || !s || s.role !== 'admin') return '';
   var adm = t.view === 'admin';
   return '<div class="rv" data-pos="' + (adm ? 'admin' : 'doer') + '" role="group" aria-label="Switch role view"><span class="rv-thumb"></span>' +
     '<button type="button" data-view="doer" class="' + (adm ? '' : 'on') + '" aria-pressed="' + (!adm) + '" title="Open in Doer view">' + '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"></path></svg><span>Doer</span></button>' +
@@ -2951,7 +2993,7 @@ function createFrameTab(sys, url, warm, opts) {
   var frame = pane.querySelector('iframe');
   var loader = pane.querySelector('.frame-loading');
   var tab = { key: key, id: sys.id, name: sys.name, url: url, pane: pane, frame: frame, loader: loader,
-    warm: !!warm, slowT: null, pending: !!opts.lazy, view: 'doer' };
+    warm: !!warm, slowT: null, pending: !!opts.lazy, view: (sys.role === 'admin' ? 'admin' : 'doer') };
   frame.addEventListener('load', function () { clearTimeout(tab.slowT); loader.hidden = true; });
   pane.addEventListener('click', function (e) { if (e.target.closest('[data-retry]')) reloadTab(tab); });
   if (!opts.lazy) { armSlow(tab); frame.src = url; }
@@ -3332,6 +3374,49 @@ function confirmReset(userName) {
 function splitSteps(v) {
   return String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
 }
+/* true when the last sync already found out that this system has no "Step 1, Step 2" header (task sheets like Checklist) */
+function acNoSteps(s) { return /^No "Step/.test(s.syncResult || ''); }
+function acStepsHtml(catalog, chosen, allOn, sys) {
+  if (catalog.length) {
+    return '<div class="ac-steps-head"><span>' + catalog.length + ' step' + (catalog.length === 1 ? '' : 's') +
+      ' in ' + esc(sys.name) + '. Untick "All Steps" or just tick the steps this user should see.</span>' +
+      '<span class="ac-steps-btns"><button type="button" class="btn btn-ghost btn-xs" data-acstep="1">Tick all</button>' +
+      '<button type="button" class="btn btn-ghost btn-xs" data-acstep="0">Untick all</button></span></div>' +
+      '<div class="ac-steps' + (allOn ? ' dim' : '') + '">' + catalog.map(function (st) {
+        return '<label><input type="checkbox" class="ac-step" value="' + esc(st) + '"' + (chosen.indexOf(st) !== -1 ? ' checked' : '') + '> <span>' + esc(st) + '</span></label>';
+      }).join('') + '</div>';
+  }
+  if (sys.sheetId && !acNoSteps(sys)) {
+    return '<div class="ac-note ac-loadnote" data-state="idle">No steps loaded yet for this system. ' +
+      '<button type="button" class="btn btn-ghost btn-xs" data-acfetch="1">Load steps from sheet</button></div>';
+  }
+  return '<div class="ac-note">This system has no separate steps, so the user gets the whole system.</div>';
+}
+function acRenderSteps(box, chosenOverride) {
+  var s = md.systems.filter(function (x) { return eq(x.name, box.getAttribute('data-sys')); })[0];
+  if (!s) return;
+  var wrap = box.querySelector('.ac-stepwrap');
+  var allBox = box.querySelector('.ac-all');
+  var chosen = chosenOverride || Array.prototype.map.call(box.querySelectorAll('.ac-step:checked'), function (c) { return c.value; });
+  var catalog = (md.steps[s.name] || []).slice();
+  chosen.forEach(function (c) { if (catalog.indexOf(c) === -1) catalog.push(c); });
+  wrap.innerHTML = acStepsHtml(catalog, chosen, allBox.checked, s);
+}
+function acFetchSteps(box, quiet) {
+  var name = box.getAttribute('data-sys');
+  var wrap = box.querySelector('.ac-stepwrap');
+  var keep = Array.prototype.map.call(box.querySelectorAll('.ac-step:checked'), function (c) { return c.value; });
+  wrap.innerHTML = '<div class="ac-note"><span class="spinner"></span> Loading steps of ' + esc(name) + '…</div>';
+  return api('syncSystemSteps', tk(), name).then(function (res) {
+    md = res.data;
+    acRenderSteps(box, keep);
+    if (!res.ok) {
+      wrap.insertAdjacentHTML('afterbegin', '<div class="ac-note ac-warn">' + esc(res.message) + '</div>');
+    }
+  }).catch(function (e) {
+    wrap.innerHTML = '<div class="ac-note ac-warn">' + esc(e.message) + ' <button type="button" class="btn btn-ghost btn-xs" data-acfetch="1">Try again</button></div>';
+  });
+}
 function openAccessModal(userName) {
   var u = md.users.filter(function (x) { return eq(x.userName, userName); })[0];
   if (!u) return;
@@ -3339,36 +3424,50 @@ function openAccessModal(userName) {
   $('accessTitle').textContent = 'Access: ' + u.userName + (u.fullName ? ' (' + u.fullName + ')' : '');
   setStatus('accessStatus', '');
   var cur = md.access.filter(function (a) { return eq(a.user, u.userName); });
-  var note = '<div class="fx-btns" style="margin-bottom:12px;align-items:center">' +
+  var note = '<div class="fx-btns ac-toolbar">' +
     '<button type="button" class="btn btn-ghost btn-sm" data-acall="1">Select all systems</button>' +
     '<button type="button" class="btn btn-ghost btn-sm" data-acall="0">Clear all</button>' +
-    '<span class="ac-note">The user will see only the systems ticked below.</span></div>';
+    '<span class="ac-note">The user will see only the systems ticked below. Admin can also switch to the Doer view.</span></div>';
   var html = md.systems.map(function (s) {
     var a = cur.filter(function (x) { return eq(x.system, s.name); })[0];
     var catalog = (md.steps[s.name] || []).slice();
     var chosen = a && a.steps !== ALL ? splitSteps(a.steps) : [];
     chosen.forEach(function (c) { if (catalog.indexOf(c) === -1) catalog.push(c); });
     var allOn = !a || a.steps === ALL;
+    var isAdm = a && (a.role === 'admin' || a.role === 'both');
     return '<div class="ac-sys' + (a ? ' on' : '') + '" data-sys="' + esc(s.name) + '">' +
-      '<div class="ac-head"><label><input type="checkbox" class="ac-on"' + (a ? ' checked' : '') + '> ' + esc(s.name) +
+      '<div class="ac-head"><label><input type="checkbox" class="ac-on"' + (a ? ' checked' : '') + '> <span>' + esc(s.name) + '</span>' +
       (s.active ? '' : ' <span class="pill pill-off">Inactive</span>') + '</label>' +
-      '<select class="ac-role"><option value="doer"' + (a && a.role === 'doer' ? ' selected' : '') + '>Doer</option><option value="admin"' +
-      (a && a.role === 'admin' ? ' selected' : '') + '>Admin</option>' +
-      '<option value="both"' + (a && a.role === 'both' ? ' selected' : '') + '>Doer + Admin</option>' +
-      '</select></div>' +
-      '<div class="ac-body"><label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700"><input type="checkbox" class="ac-all"' + (allOn ? ' checked' : '') + '> All Steps</label>' +
-      (catalog.length
-        ? '<div class="ac-steps' + (allOn ? ' off' : '') + '">' + catalog.map(function (st) {
-            return '<label><input type="checkbox" class="ac-step" value="' + esc(st) + '"' + (chosen.indexOf(st) !== -1 ? ' checked' : '') + '> ' + esc(st) + '</label>';
-          }).join('') + '</div>'
-        : '<div class="ac-note" style="margin-top:6px">No steps found for this system. Run "Sync Steps From Sheets" (Systems tab) or add steps in the System_Steps sheet.</div>') +
+      '<select class="ac-role"><option value="doer"' + (!isAdm ? ' selected' : '') + '>Doer</option>' +
+      '<option value="admin"' + (isAdm ? ' selected' : '') + '>Admin</option></select></div>' +
+      '<div class="ac-body"><label class="ac-allrow"><input type="checkbox" class="ac-all"' + (allOn ? ' checked' : '') + '> <span>All Steps</span></label>' +
+      '<div class="ac-stepwrap">' + acStepsHtml(catalog, chosen, allOn, s) + '</div>' +
       '</div></div>';
   }).join('');
   $('accessBody').innerHTML = note + (html || '<div class="fx-load">No systems yet. Add a system first.</div>');
   fxEnhanceAccess();
   openModal('accessModal');
+  // systems that have a source sheet but no steps yet: load them now, one after the other
+  var pend = Array.prototype.filter.call($('accessBody').querySelectorAll('.ac-sys'), function (box) {
+    var s = md.systems.filter(function (x) { return eq(x.name, box.getAttribute('data-sys')); })[0];
+    return s && s.sheetId && !acNoSteps(s) && !(md.steps[s.name] || []).length;
+  });
+  var who = accessUser;
+  pend.reduce(function (p, box) {
+    return p.then(function () { return who === accessUser ? acFetchSteps(box, true) : null; });
+  }, Promise.resolve());
 }
 $('accessBody').addEventListener('click', function (e) {
+  var f = e.target.closest('[data-acfetch]');
+  if (f) { acFetchSteps(f.closest('.ac-sys')); return; }
+  var ts = e.target.closest('[data-acstep]');
+  if (ts) {
+    var bx = ts.closest('.ac-sys'), on1 = ts.getAttribute('data-acstep') === '1';
+    bx.querySelectorAll('.ac-step').forEach(function (c) { c.checked = on1; });
+    bx.querySelector('.ac-all').checked = false;
+    var st1 = bx.querySelector('.ac-steps'); if (st1) st1.classList.remove('dim');
+    return;
+  }
   var b = e.target.closest('[data-acall]');
   if (!b) return;
   var on = b.getAttribute('data-acall') === '1';
@@ -3383,7 +3482,12 @@ $('accessBody').addEventListener('change', function (e) {
   if (e.target.classList.contains('ac-on')) box.classList.toggle('on', e.target.checked);
   if (e.target.classList.contains('ac-all')) {
     var stp = box.querySelector('.ac-steps');
-    if (stp) stp.classList.toggle('off', e.target.checked);
+    if (stp) stp.classList.toggle('dim', e.target.checked);
+  }
+  if (e.target.classList.contains('ac-step')) {
+    // ticking a single step means "only these steps": switch "All Steps" off
+    var all = box.querySelector('.ac-all'), st2 = box.querySelector('.ac-steps');
+    if (all.checked) { all.checked = false; if (st2) st2.classList.remove('dim'); }
   }
 });
 function collectAccess() {
@@ -3706,8 +3810,6 @@ function palActions() {
   add('Logout', SVG.out, function () { $('logoutBtn').click(); }, 'sign out');
   add('Help and feedback', HXI.ticket, function () { hxOpenHelp(); }, 'ticket support problem help complaint');
   add('Guided tour', HXI.compass, hxTourStart, 'tour onboarding guide new');
-  add(hx.theme === 'dark' ? 'Light mode' : 'Dark mode', hx.theme === 'dark' ? HXI.sun : HXI.moon,
-    function () { hxSetTheme(hx.theme === 'dark' ? 'light' : 'dark'); }, 'theme night dark light');
   add('My login history', HXI.clock, hxOpenMyHist, 'last login security device');
   return A;
 }
@@ -4231,7 +4333,7 @@ function fxPaintTemplates() {
         return '<div class="fx-card" data-tpl="' + i + '"><div class="fx-tpl"><div class="main"><b>' + esc(t.name) + '</b> <span class="muted">' +
           t.items.length + ' system' + (t.items.length === 1 ? '' : 's') + '</span><div class="fx-pills">' +
           t.items.map(function (it) {
-            return '<span class="fx-pill">' + esc(it.system) + ' · ' + (it.role === 'both' ? 'Doer + Admin' : esc(it.role)) +
+            return '<span class="fx-pill">' + esc(it.system) + ' · ' + (it.role === 'both' ? 'admin' : esc(it.role)) +
               (it.steps === ALL ? '' : ' · ' + splitSteps(it.steps).length + ' step(s)') + '</span>';
           }).join('') + '</div></div>' +
           '<div class="fx-btns"><button type="button" class="btn btn-sm" data-fx-tplapply="' + i + '">Apply to users</button>' +
@@ -4524,7 +4626,8 @@ function fxFillAccess(items) {
     box.classList.toggle('on', on);
     if (!it) return;
     var sel = box.querySelector('.ac-role');
-    if ([].some.call(sel.options, function (o) { return o.value === it.role; })) sel.value = it.role;
+    var wantRole = it.role === 'both' ? 'admin' : it.role;
+    if ([].some.call(sel.options, function (o) { return o.value === wantRole; })) sel.value = wantRole;
     var allBox = box.querySelector('.ac-all'), stepsBox = box.querySelector('.ac-steps');
     var want = it.steps === ALL ? [] : splitSteps(it.steps).map(function (s) { return s.toLowerCase(); }), hit = 0;
     if (stepsBox) {
@@ -4536,7 +4639,7 @@ function fxFillAccess(items) {
     }
     var useAll = it.steps === ALL || !hit;
     allBox.checked = useAll;
-    if (stepsBox) stepsBox.classList.toggle('off', useAll);
+    if (stepsBox) stepsBox.classList.toggle('dim', useAll);
   });
 }
 function fxFillTplSelect() {
@@ -4911,7 +5014,6 @@ function hxPaintProfile() {
     '<div class="hx-list">' +
     row('myhist', HXI.clock, 'My login history') +
     row('pw', HXI.key, 'Change password') +
-    row('theme', HXI.moon, 'Dark mode', '<span class="hx-switch' + (hx.theme === 'dark' ? ' on' : '') + '"></span>') +
     row('upper', HXI.key, 'Uppercase mode', '<span class="hx-switch' + (document.body.classList.contains('hub-upper') ? ' on' : '') + '"></span>') +
     row('help', SVG.help, 'Help and feedback') +
     row('tour', HXI.compass, 'Replay guided tour') +
@@ -4919,19 +5021,12 @@ function hxPaintProfile() {
     '</div>';
 }
 
-/* Theme */
-function hxSetTheme(t, quiet) {
-  hx.theme = t === 'dark' ? 'dark' : 'light';
-  document.body.classList.toggle('hx-dark', hx.theme === 'dark');
-  try { localStorage.setItem('hub_theme', hx.theme); } catch (e) { /* storage not available */ }
-  var b = $('hxThemeBtn');
-  b.innerHTML = hx.theme === 'dark' ? HXI.sun : HXI.moon;
-  b.title = hx.theme === 'dark' ? 'Light mode' : 'Dark mode';
-  b.setAttribute('aria-pressed', hx.theme === 'dark' ? 'true' : 'false');
-  if (!quiet) toast(hx.theme === 'dark' ? 'Dark mode on.' : 'Light mode on.');
-  if ($('hxProfileModal').classList.contains('visible')) hxPaintProfile();
+/* Theme: light only (the dark mode switch was removed) */
+function hxSetTheme() {
+  hx.theme = 'light';
+  document.body.classList.remove('hx-dark');
+  try { localStorage.removeItem('hub_theme'); } catch (e) { /* storage not available */ }
 }
-$('hxThemeBtn').addEventListener('click', function () { hxSetTheme(hx.theme === 'dark' ? 'light' : 'dark'); });
 
 /* One place for every [data-hx] button */
 function hxAct(a) {
@@ -4942,7 +5037,6 @@ function hxAct(a) {
   else if (a === 'profile') { hxPaintProfile(); openModal('hxProfileModal'); }
   else if (a === 'myhist') hxOpenMyHist();
   else if (a === 'pw') openPasswordModal(false);
-  else if (a === 'theme') hxSetTheme(hx.theme === 'dark' ? 'light' : 'dark');
   else if (a === 'upper') {
     var on = !document.body.classList.contains('hub-upper');
     document.body.classList.toggle('hub-upper', on);
@@ -5415,9 +5509,7 @@ if (EMBED_LOGO.indexOf('data:image/') !== 0) {
    ===================================================================== */
 (function boot() {
   applyBrand();
-  var saved = null;
-  try { saved = localStorage.getItem('hub_theme'); } catch (e) { saved = null; }
-  hxSetTheme(saved === 'dark' ? 'dark' : 'light', true);
+  hxSetTheme();
   lgLoad(true);
   var savedSess = load('hub_sess');
   if (savedSess) {

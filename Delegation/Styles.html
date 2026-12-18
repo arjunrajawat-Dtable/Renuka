@@ -180,6 +180,12 @@ img,svg{max-width:100%}
 .btn:hover:not(:disabled){transform:translateY(-2px)}
 .btn:active:not(:disabled){transform:scale(.97)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+/* Loading state of an action button while its server call runs (see Nav.html setBtnBusy_) */
+.btn.is-busy,.btn.is-busy:disabled{opacity:.88;cursor:progress;transform:none}
+.btn .btn-spin{display:inline-block;flex:none;width:14px;height:14px;margin-right:8px;vertical-align:-2px;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:btnSpin .7s linear infinite}
+@keyframes btnSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.btn .btn-spin{animation-duration:1.6s}}
 .btn-primary{color:#fff;background:linear-gradient(180deg,#8A3A49 0%,var(--maroon) 55%,var(--maroon-dark) 100%);
   box-shadow:inset 0 1.5px 0 rgba(255,255,255,.42),inset 0 -3px 8px rgba(40,10,18,.32),0 12px 26px rgba(110,42,55,.34)}
 .btn-primary::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;

@@ -99,15 +99,18 @@ function computeTaskList_(s, opts) {
   const lookbackMs = recAddDays_(today, -CONFIG.PENDING_LOOKBACK_DAYS).getTime();
   const weekEndMs = recAddDays_(today, 7).getTime();
 
-  // Admin view: only doers that are still in Checklist Doers
+  // Admin view: only doers that are still in Checklist Doers. With the Central Dashboard user list the
+  // Admin sees every task: a person missing from that list (no Checklist access yet, or a Full Name that
+  // differs from the task name) must never hide his tasks from the Admin.
+  const showAllToAdmin = hubDirEnabled_();
   const doerSet = {};
-  readDoers_().forEach(function (d) { doerSet[d.name.toLowerCase()] = true; });
+  if (!showAllToAdmin) readDoers_().forEach(function (d) { doerSet[d.name.toLowerCase()] = true; });
 
   // 1) Rows visible in the current view (the snapshot holds only non-deleted rows with Task and Name)
   const base = readTaskSnapshot_()
     .filter(function (t) {
       if (t.deleted || !t.task || !t.name.trim()) return false;
-      if (isAdminView) return !!doerSet[t.name.trim().toLowerCase()];
+      if (isAdminView) return showAllToAdmin || !!doerSet[t.name.trim().toLowerCase()];
       if (team) return !!team[t.name.trim().toLowerCase()];
       return isOwner_(t, s);
     });
