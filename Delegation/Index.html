@@ -285,15 +285,17 @@ function showLogTip(anchor, o) {
   ).join('') + (more > 0 ? '<div class="lg-more">+' + more + ' more · tap to see all</div>' : '');
   logTip.classList.add('is-on');
 
+  // Measured in screen pixels; the page may be zoomed on large monitors (see pageZoom in Styles)
+  const z = pageZoom();
   const r = anchor.getBoundingClientRect();
-  const w = Math.min(320, window.innerWidth - 16);
   const vw = window.innerWidth, vh = window.innerHeight;
-  logTip.style.left = Math.min(Math.max(8, r.left), vw - w - 8) + 'px';
+  const w = Math.min(320 * z, vw - 16);
+  logTip.style.left = (Math.min(Math.max(8, r.left), vw - w - 8) / z) + 'px';
   logTip.style.top = '0px';
-  const h = logTip.offsetHeight;
+  const h = logTip.offsetHeight * z;
   let top = r.bottom + 6;
   if (top + h > vh - 8) top = Math.max(8, r.top - h - 6);
-  logTip.style.top = top + 'px';
+  logTip.style.top = (top / z) + 'px';
 }
 
 function hideLogTip() { logTip.classList.remove('is-on'); }

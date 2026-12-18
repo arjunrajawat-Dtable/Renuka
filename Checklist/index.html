@@ -929,15 +929,16 @@
   </style>
 <script>
 /* Page scale without jumps. The media queries above jump at fixed widths (a 1280 px screen was drawn
-   larger than a 1366 px one and the filters wrapped). On screens of 1000 px and wider the scale now
-   follows the window width, so the page keeps the same layout width (about 2280 px before zoom);
-   phones and tablets keep the values above. */
+   larger than a 1366 px one and the filters wrapped). On screens of 1000 px and wider the scale follows
+   the window width, so the page keeps the same layout width (about 2280 px before zoom) and text grows
+   on large monitors (0.6 on a 1366 px laptop, about 0.84 at 1920 px, up to 0.9); phones and tablets
+   keep the values above. */
 (function () {
   function setScale() {
     var w = window.innerWidth || document.documentElement.clientWidth || 0;
     var root = document.documentElement;
     if (w < 1000) { root.style.removeProperty('--zf'); return; }
-    var zf = Math.min(0.6, Math.max(0.56, w / 2280));
+    var zf = Math.min(0.9, Math.max(0.56, w / 2280));
     root.style.setProperty('--zf', zf.toFixed(3));
   }
   setScale();
