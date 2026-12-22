@@ -337,9 +337,11 @@ function hubDirImport_(people, dryRun) {
       }
       if (!hasAccess[hubDirKey_(userName)]) {
         hasAccess[hubDirKey_(userName)] = true;
-        newAccess.push([userName, systemName, p.access || 'doer', 'All Steps', 'Import from ' + systemName, now]);
+        // The Central Dashboard only accepts admin / doer: "both" (Doer + Admin) is saved as admin.
+        const accessRole = (p.access === 'admin' || p.access === 'both') ? 'admin' : 'doer';
+        newAccess.push([userName, systemName, accessRole, 'All Steps', 'Import from ' + systemName, now]);
         out.accessAdded++;
-        out.lines.push('ACCESS: ' + userName + ' -> ' + systemName + ' (' + (p.access || 'doer') + ')');
+        out.lines.push('ACCESS: ' + userName + ' -> ' + systemName + ' (' + accessRole + ')');
       }
     });
 

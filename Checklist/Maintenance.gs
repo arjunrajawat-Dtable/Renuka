@@ -818,7 +818,7 @@ function copyChecklistDoersToHub_(dryRun) {
       name: d.name, email: d.email, password: d.password, dept: d.dept,
       phone: d.phone, designation: d.designation, company: d.company, location: d.location,
       manager: d.manager,
-      access: d.roleLabel === 'Both' ? 'both' : (d.roleLabel === 'Admin' ? 'admin' : 'doer')
+      access: (d.roleLabel === 'Both' || d.roleLabel === 'Admin') ? 'admin' : 'doer'
     };
   });
   const out = hubDirImport_(people, dryRun);

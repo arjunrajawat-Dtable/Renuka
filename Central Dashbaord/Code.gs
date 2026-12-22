@@ -830,6 +830,12 @@ function saveAccess(token, userName, items) {
       keep = sh.getRange(2, 1, last - 1, 6).getValues().filter(function (r) {
         return String(r[0]).trim() && sysKey_(r[0]) !== sysKey_(user.userName);
       });
+      // Rows of other users are written back too. Old rows may still hold "both", "Admin" or a blank role,
+      // which the admin/doer validation rejects, so normalise them first ("both" counts as Admin).
+      keep.forEach(function (r) {
+        const old = String(r[2] || '').trim().toLowerCase();
+        r[2] = (old === 'admin' || old === 'both') ? 'admin' : 'doer';
+      });
     }
     const now = new Date();
     (items || []).forEach(function (it) {
