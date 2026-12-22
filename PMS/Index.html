@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500;1,700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>/* ===== O2D theme: colors ===== */
+:root{
+  --maroon:#5b1a32; --maroon-2:#7b2a47; --gold:#b08a3e;
+  --ink:#3b1b27; --muted:#8c6b74;
+  --green:#2f7a55; --red:#a8344a;
+  --shadow:0 0.5rem 1.75rem rgba(110,35,58,.12);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;font-size:clamp(12px,0.5vw + 10px,19px)}
+body{
+  font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);min-height:100vh;
+  font-size:0.875rem;line-height:1.4;padding:.8rem .9rem 1.2rem;
+  background:linear-gradient(135deg,#fde3e6 0%,#f6c6cb 42%,#fbe2cf 100%) fixed;
+  position:relative;overflow-x:hidden;
+}
+/* blurred background blobs */
+body::before,body::after{content:"";position:fixed;z-index:-1;border-radius:50%;filter:blur(4.375rem);opacity:.7;pointer-events:none}
+body::before{width:23.75rem;height:23.75rem;background:#f3a9b4;top:-110px;left:-90px}
+body::after{width:26.25rem;height:26.25rem;background:#f7cfa6;bottom:-140px;right:-100px}
+.page{max-width:min(120rem,100%);margin:0 auto;padding:0}
+
+/* ===== Glass effect (shared) ===== */
+.kpi,.filters,.tbox,.modal{
+  backdrop-filter:blur(1.25rem) saturate(180%);-webkit-backdrop-filter:blur(1.25rem) saturate(180%);
+  border:1px solid rgba(255,255,255,.7);
+  box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 1rem rgba(255,255,255,.28);
+}
+
+/* ===== KPI cards ===== */
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:.6rem;margin-bottom:.7rem}
+.kpi{border-radius:1.1rem;padding:.6rem .9rem .55rem}
+.kpi:nth-child(odd){background:linear-gradient(135deg,rgba(251,205,210,.7),rgba(255,255,255,.25))}
+.kpi:nth-child(even){background:linear-gradient(135deg,rgba(251,222,196,.75),rgba(255,255,255,.25))}
+.kpi .t{font-weight:700;font-size:.74rem;color:var(--muted)}
+.kpi .v{font-family:'Playfair Display',serif;font-weight:500;font-size:1.55rem;line-height:1.1;color:var(--maroon);margin:.15rem 0 0;white-space:nowrap}
+.kpi .s{font-size:.7rem;color:var(--muted)}
+.bar{height:.22rem;border-radius:.25rem;background:rgba(91,26,50,.1);margin-top:.4rem;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:.25rem;background:var(--maroon);transition:width .8s}
+.kpi:nth-child(2) .bar i,.kpi:nth-child(4) .bar i{background:var(--gold)}
+.kpi:nth-child(3) .bar i{background:var(--green)}
+
+/* ===== Filter bar ===== */
+.filters{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.45rem .6rem;border-radius:1.2rem;margin:0 0 .7rem;
+  background:linear-gradient(135deg,rgba(255,255,255,.62),rgba(255,255,255,.22))}
+.filters input,.filters select{
+  border:1px solid rgba(255,255,255,.85);background:rgba(255,255,255,.7);border-radius:.9rem;
+  padding:.4rem .8rem;font:500 .84rem 'DM Sans',sans-serif;color:var(--ink);outline:none;
+  box-shadow:inset 0 1px .1875rem rgba(91,26,50,.06);transition:border .15s,box-shadow .15s;min-width:0;
+}
+.filters input:focus,.filters select:focus{border-color:var(--maroon-2);box-shadow:0 0 0 .1875rem rgba(123,42,71,.14)}
+#search{flex:1;min-width:12.5rem}
+.filters select{appearance:none;-webkit-appearance:none;cursor:pointer;min-width:10.5rem;padding-right:2.2rem;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%237b2a47' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right .9rem center}
+
+/* ===== Buttons (pill style) ===== */
+.btn{
+  border:1px solid rgba(255,255,255,.25);background:linear-gradient(180deg,var(--maroon-2),var(--maroon));color:#fff;
+  padding:.42rem .95rem;border-radius:62.4375rem;font:600 .84rem 'DM Sans',sans-serif;cursor:pointer;white-space:nowrap;
+  box-shadow:0 .375rem 1rem rgba(91,26,50,.32),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .15s,background .15s;
+}
+.btn:hover{background:linear-gradient(180deg,#8b3354,var(--maroon-2));transform:translateY(-1px)}
+.btn.light{background:rgba(255,255,255,.62);color:var(--maroon);border:1px solid rgba(255,255,255,.8);
+  box-shadow:inset 0 1px 0 #fff,0 .1875rem .625rem rgba(110,35,58,.08)}
+.btn.light:hover{background:rgba(255,255,255,.9)}
+.btn.sm{padding:.4rem .85rem;font-size:.8rem}
+.btn:disabled{opacity:.6;cursor:not-allowed;transform:none}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:.1875rem solid rgba(176,138,62,.7);outline-offset:.125rem}
+
+/* ===== Table ===== */
+.tbox{border-radius:1.4rem;padding:.5rem .6rem .35rem;overflow-x:auto;
+  background:linear-gradient(135deg,rgba(255,255,255,.62),rgba(255,255,255,.22))}
+table{width:100%;border-collapse:separate;border-spacing:0;min-width:64rem;
+  border:1px solid rgba(91,26,50,.16);border-radius:1.1rem;overflow:hidden;background:rgba(255,255,255,.4)}
+th{background:linear-gradient(180deg,rgba(91,26,50,.12),rgba(91,26,50,.07));color:var(--maroon);
+  font-size:.68rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;padding:.8rem .6rem;text-align:center;
+  border-bottom:1px solid rgba(91,26,50,.22);border-right:1px solid rgba(91,26,50,.12)}
+td{padding:.6rem;border-bottom:1px solid rgba(91,26,50,.12);border-right:1px solid rgba(91,26,50,.1);
+  text-align:center;font-size:.9rem;vertical-align:middle;background:linear-gradient(90deg,rgba(255,255,255,.78),rgba(255,255,255,.5))}
+th:last-child,td:last-child{border-right:none}
+tr:last-child td{border-bottom:none}
+tbody tr:hover td{background:linear-gradient(90deg,rgba(255,255,255,.95),rgba(255,255,255,.72))}
+.uid{font-weight:700;color:var(--maroon)}
+.sub{font-size:.76rem;color:var(--muted);font-weight:500}
+.cust{display:flex;align-items:center;gap:.55rem;justify-content:center;text-align:left}
+.cust b{color:var(--maroon);font-size:.92rem}
+.av{width:2rem;height:2rem;border-radius:50%;background:rgba(91,26,50,.1);color:var(--maroon);
+  display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;flex:none}
+.pill{display:inline-block;background:rgba(176,138,62,.2);color:#7a5a1c;border-radius:62.4375rem;padding:.125rem .55rem;font-size:.75rem;font-weight:600;margin-left:.3rem}
+.dots{display:flex;justify-content:center;gap:.1rem;align-items:center}
+.dot{width:1rem;height:1rem;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.55rem;font-weight:800;background:rgba(91,26,50,.1);color:var(--muted)}
+.dot.done{background:var(--green);color:#fff}
+.dot.cur{background:#fff;color:var(--maroon);box-shadow:0 0 0 .14rem var(--maroon-2)}
+.plabel{font-size:.8rem;font-weight:700;color:var(--maroon);margin-top:.35rem}
+.late{color:var(--red);font-weight:700}
+.latetag{display:inline-block;background:rgba(168,52,74,.12);color:var(--red);border-radius:62.4375rem;padding:.05rem .45rem;font-size:.66rem;font-weight:700;margin-top:.2rem}
+.acts{display:flex;gap:.4rem;justify-content:center;align-items:center;flex-wrap:nowrap}
+.empty{padding:1.875rem 1rem;color:var(--muted);text-align:center;font-size:1rem}
+
+/* ===== Modals ===== */
+.ov{position:fixed;inset:0;background:rgba(91,26,50,.28);backdrop-filter:blur(.5rem);-webkit-backdrop-filter:blur(.5rem);
+  display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:1rem .75rem;z-index:50}
+.ov.show{display:flex}
+.modal{margin:auto;width:100%;max-width:53.75rem;border-radius:1.6rem;padding:1.1rem 1.3rem 1rem;
+  background:linear-gradient(135deg,rgba(255,255,255,.84),rgba(255,246,243,.64));
+  animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes pop{from{opacity:0;transform:translateY(.75rem) scale(.97)}}
+.modal h3{font-family:'Playfair Display',serif;font-style:italic;font-weight:700;font-size:1.4rem;color:var(--maroon);margin:0 0 .7rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.6rem .75rem}
+label{display:block;font-weight:600;font-size:.75rem;color:var(--maroon-2);margin-bottom:.25rem}
+.modal input,.modal select,.modal textarea{
+  width:100%;border:1px solid rgba(255,255,255,.85);background:rgba(255,255,255,.7);border-radius:.8rem;
+  padding:.5rem .75rem;font:500 .84rem 'DM Sans',sans-serif;color:var(--ink);outline:none;
+  box-shadow:inset 0 1px .1875rem rgba(91,26,50,.06);transition:border .15s,box-shadow .15s}
+.modal input:focus,.modal select:focus,.modal textarea:focus{border-color:var(--maroon-2);box-shadow:0 0 0 .1875rem rgba(123,42,71,.14)}
+.modal textarea{resize:vertical;font-family:inherit}
+.row{display:flex;gap:.5rem;justify-content:flex-end;margin-top:.9rem}
+#fmsg,#smsg{margin-top:.6rem;font-weight:600;font-size:.82rem}
+.hidden{display:none}
+.info{background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.85);border-radius:1rem;padding:.7rem .9rem;font-size:.86rem;line-height:1.6;margin-bottom:.7rem;color:var(--ink)}
+.info a{color:var(--maroon-2);font-weight:600}
+
+
+/* Locked fields (O2D Customer Name and Order Id) */
+.modal input:disabled{background:rgba(176,138,62,.16);color:var(--muted);cursor:not-allowed}
+/* ===== Custom suggest dropdown ===== */
+.sg{position:relative}
+.sgl{position:absolute;left:0;right:0;top:100%;margin-top:.2rem;max-height:12rem;overflow:auto;
+  background:#fff;border:1px solid rgba(91,26,50,.2);border-radius:.8rem;box-shadow:var(--shadow);z-index:80;display:none}
+.sgl div{padding:.45rem .75rem;cursor:pointer;font-size:.84rem;text-align:left}
+.sgl div:hover{background:rgba(176,138,62,.18)}
+/* ===== Responsive ===== */
+@media (max-width:1100px){ .kpis{grid-template-columns:repeat(3,1fr)} #search{flex:1 1 100%} }
+@media (max-width:640px){
+  body{padding:.5rem}
+  .kpis{grid-template-columns:1fr 1fr}
+  .kpi .v{font-size:1.4rem}
+  .filters select,.filters input[type=date]{flex:1 1 calc(50% - .5rem)}
+  .modal{padding:1rem .875rem;border-radius:1.5rem}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== Page fixed: sirf table ki rows scroll hongi ===== */
+html,body{height:100%}
+body{overflow:hidden}
+.page{height:calc(100vh - 2rem);display:flex;flex-direction:column}
+.kpis,.filters{flex:none}
+.tbox{flex:1;min-height:0;overflow:auto}
+table{overflow:visible}
+thead th{position:sticky;top:0;z-index:2;background:#f1d3d9}
+@media (max-width:900px){ body{overflow:auto} .page{height:auto;display:block} }
+
+/* ===== View popup (O2D jaisa) ===== */
+.vgrid{display:grid;grid-template-columns:1fr 1fr;gap:.55rem 1.2rem}
+.vl{font-size:.64rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.vv{font-weight:600;color:var(--ink);word-break:break-word}
+.vcard{background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.85);border-radius:1rem;padding:.7rem .9rem;margin-top:.7rem}
+.vcard h4{font-family:'Playfair Display',serif;font-style:italic;font-weight:700;color:var(--maroon);margin-bottom:.45rem}
+
+/* View popup: bahar ka page fixed, andar sirf ek scroller */
+body:has(.ov.show){overflow:hidden!important}
+#viewOv{overflow:hidden!important;align-items:center!important}
+#viewOv .modal{max-height:90vh!important;display:flex!important;flex-direction:column!important;margin:0 auto!important}
+#viewOv #viewInfo{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overscroll-behavior:contain}
+#viewOv .row{flex:none!important}
+
+/* ===== Toast ===== */
+#toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);color:#fff;background:#5b1a32;padding:.5rem 1.1rem;border-radius:62.4375rem;
+  font-weight:600;font-size:.85rem;z-index:200;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="filters">
+    <input id="search" placeholder="Search customer, karigar, item, order id, UID..." oninput="resetShow()">
+    <select id="stage" onchange="resetShow()">
+      <option value="all">All stages</option>
+      <option value="1">Step 1: Order Details</option>
+      <option value="2">Step 2: Order Issue</option>
+      <option value="3">Step 3: Follow Up</option>
+      <option value="4">Step 4: Receive</option>
+      <option value="5">Step 5: Quality Check</option>
+      <option value="6">Step 6: Return</option>
+      <option value="0">Completed</option>
+    </select>
+    <input id="dfrom" type="date" onchange="resetShow()">
+    <input id="dto" type="date" onchange="resetShow()">
+    <button class="btn light" onclick="clearFilters()">Clear</button>
+    <button class="btn" onclick="openForm()">+ New Order Form</button>
+  </div>
+
+  <div class="tbox">
+    <table>
+      <thead><tr>
+        <th>UID</th><th>RECEIVED</th><th>CUSTOMER</th><th>ITEMS</th><th>KARIGAR</th>
+        <th>PROGRESS</th><th>DUE</th><th>ACTION</th>
+      </tr></thead>
+      <tbody id="tbody"><tr><td colspan="8" class="empty">Loading...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- NEW ORDER FORM MODAL -->
+<div class="ov" id="formOv">
+  <div class="modal">
+    <h3>New Order (Step 1: Order Details)</h3>
+    <div class="grid">
+      <div id="boxO2d"><label>O2D Order</label><select id="o2dPick"></select></div>
+      <div id="boxCust"><label>Customer Name</label><input id="customer"></div>
+      <div><label>Karigar Name</label><input id="karigar" autocomplete="off" placeholder="Select or type"></div>
+      <div id="boxOid"><label>Order Id</label><input id="orderId"></div>
+      <div id="boxDd" class="hidden"><label>Delivery Date</label><input id="ddate" disabled></div>
+      <div><label>Weight of the Item</label><input id="weight"></div>
+      <div><label>Length of the Item</label><input id="length"></div>
+      <div><label>Purity</label>
+        <select id="purity"><option value="">Select</option><option>24K</option><option>22K</option><option>18K</option><option>14K</option><option>Silver</option></select>
+      </div>
+      <div><label>Quantity</label><input id="qty" type="number" min="1"></div>
+      <div><label>Photos of the Item</label><input id="photos" type="file" accept="image/*" multiple></div>
+    </div>
+    <div style="margin-top:12px"><label>Ornaments Details</label><textarea id="details" rows="3"></textarea></div>
+    <div id="fmsg"></div>
+    <div class="row">
+      <button class="btn light" onclick="closeForm()">Cancel</button>
+      <button class="btn" id="submitBtn" onclick="submitOrder()">Submit Order</button>
+    </div>
+  </div>
+</div>
+
+<!-- STEP ACTION MODAL -->
+<div class="ov" id="stepOv">
+  <div class="modal" style="max-width:520px">
+    <h3 id="stepTitle"></h3>
+    <div class="info" id="stepInfo"></div>
+    <label>Status</label><select id="stStatus" onchange="onStatus()"></select>
+    <div id="fdBox" class="hidden" style="margin-top:10px"><label>Next Follow-up Date</label><input id="stFd" type="date"></div>
+    <div style="margin-top:10px"><label>Doer Name</label><input id="stDoer" autocomplete="off" placeholder="Select or type"></div>
+    <div id="smsg"></div>
+    <div class="row">
+      <button class="btn light" onclick="closeStep()">Cancel</button>
+      <button class="btn" id="stSave" onclick="saveStep()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- STEP 1 MODAL (Karigar Name, Quantity, Photo) -->
+<div class="ov" id="s1Ov">
+  <div class="modal" style="max-width:520px">
+    <h3>Step 1: Order Details</h3>
+    <div class="info" id="s1Info"></div>
+    <label>Karigar Name</label><input id="s1Karigar" autocomplete="off" placeholder="Select or type">
+    <div style="margin-top:10px"><label>Quantity</label><input id="s1Qty" type="number" min="1"></div>
+    <div style="margin-top:10px"><label>Photos of the Item</label><input id="s1Photos" type="file" accept="image/*" multiple></div>
+    <div id="s1Msg" style="margin-top:.6rem;font-weight:600;font-size:.82rem"></div>
+    <div class="row">
+      <button class="btn light" onclick="closeS1()">Cancel</button>
+      <button class="btn" id="s1Save" onclick="saveS1()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- FOLLOW-UPS MODAL -->
+<div class="ov" id="fuOv">
+  <div class="modal" style="max-width:520px">
+    <h3 id="fuTitle">Follow-ups</h3>
+    <div class="info" id="fuInfo"></div>
+    <div class="row"><button class="btn" onclick="document.getElementById('fuOv').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+<!-- VIEW MODAL -->
+<div class="ov" id="viewOv">
+  <div class="modal" style="max-width:760px">
+    <h3>Order Details</h3>
+    <div class="info" id="viewInfo"></div>
+    <div class="row"><button class="btn" onclick="document.getElementById('viewOv').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>var BOOT = <?!= boot ?>; var BOOT_DD = <?!= dd ?>;</script>
+<script>
+var STEP_NAMES = {1:'Order Details',2:'Order Issue',3:'Follow Up',4:'Receive Ornament',5:'Quality Check',6:'Return Ornament'};
+var BTN_NAMES  = {1:'Order Details',2:'Issue Order',3:'Follow Up',4:'Receive',5:'QC Check',6:'Return'};
+var FULL_NAMES = {2:'Order Issue To Karigar',3:'Follow Up with Karigar',4:'Receive Ornament',5:'Quality and Quantity Check',6:'Return Ornament'};
+var ENFORCE_HOLD = false;   // false: Step 3 button opens right after Step 2. true: opens only 2 days before delivery date (T-2).
+var POLL_MS = 1500, FORCE_MS = 60000, PAGE = 200;
+var LS_BOARD = 'karigarFms_board_v2', LS_DD = 'karigarFms_dd_v2', LS_WL = 'karigarFms_wl_v2';
+
+var DATA = [], LOADED = false, activeRow = null;
+var SIG = null, T = 0, BUSY = false, TIMER = null, LAST_FULL = Date.now(), WRITE_DONE = 0, SHOW = PAGE;
+var SAVING = {};
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function val(id){return document.getElementById(id).value.trim();}
+function lsGet(k){ try { var r = localStorage.getItem(k); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+function lsSet(k, v){ try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) {} }
+
+var toastT;
+function toast(m, err){
+  var t = document.getElementById('toast');
+  t.textContent = m; t.style.background = err ? '#a8344a' : '#5b1a32'; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(function(){ t.classList.remove('show'); }, err ? 7000 : 1800);
+}
+
+// ---------- DATA ----------
+// Server sends steps as small arrays; open them into objects once here
+function expand(list){
+  list.forEach(function(o){
+    if (!o.steps || (o.steps[0] && !Array.isArray(o.steps[0]))) { o.prog = o.prog || [0,0,0,0,0]; return; }
+    o.prog = [];
+    o.steps = o.steps.map(function(x, i){
+      var s = i + 2; o.prog.push(x[1] !== '' ? 1 : 0);
+      return { s:s, name:FULL_NAMES[s], planned:x[0], actual:x[1], status:x[2], delay:x[3], doer:x[4], followup:x[5] };
+    });
+  });
+  return list;
+}
+
+function applyPayload(p){
+  DATA = expand(p.data || []); SIG = p.sig; T = p.t || T; LOADED = true;
+  render();
+}
+
+function indexOfRow(row){ for (var i = 0; i < DATA.length; i++) if (DATA[i].row === row) return i; return -1; }
+
+// Server returns the fresh order after every save: show it at once, no full reload
+function putOrder(o){
+  if (!o) return;
+  expand([o]);
+  var i = indexOfRow(o.row);
+  if (i >= 0) DATA[i] = o; else DATA.unshift(o);
+  WRITE_DONE = Date.now();
+  LOADED = true;
+  render();
+  kick(300);   // other screens + signature catch up
+}
+
+// ---------- LIVE REFRESH ----------
+function schedule(ms){ clearTimeout(TIMER); TIMER = setTimeout(poll, ms == null ? POLL_MS : ms); }
+function kick(ms){ schedule(ms || 0); }
+
+function poll(){
+  if (BUSY) return schedule();
+  if (document.hidden) return schedule(3000);
+  BUSY = true;
+  var started = Date.now();
+  var force = (started - LAST_FULL) > FORCE_MS;
+  google.script.run
+    .withSuccessHandler(function(s){
+      BUSY = false;
+      try {
+        var p = JSON.parse(s);
+        if (force) LAST_FULL = Date.now();
+        if (p.same) { /* nothing new */ }
+        else if (started < WRITE_DONE) { /* answer is older than our last save: ignore, next poll fetches again */ }
+        else { applyPayload(p); lsSet(LS_BOARD, s); }
+      } catch (e) {}
+      schedule();
+    })
+    .withFailureHandler(function(){
+      BUSY = false;
+      if (!LOADED) document.getElementById('tbody').innerHTML = '<tr><td colspan="8" class="empty">Internet / connection problem - dobara try ho raha hai...</td></tr>';
+      schedule(3000);
+    })
+    .getBoard(SIG, T, force);
+}
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) kick(0); });
+
+// ---------- KPI ----------
+function renderKpis(){
+  var total = DATA.length;
+  var cust = {}; DATA.forEach(function(o){ cust[String(o.customer).toLowerCase()] = 1; });
+  var today = new Date(); var ty = today.getFullYear()+'-'+('0'+(today.getMonth()+1)).slice(-2)+'-'+('0'+today.getDate()).slice(-2);
+  var todayCount = DATA.filter(function(o){return o.receivedDate===ty;}).length;
+  var pending = DATA.filter(function(o){return o.step!==0;}).length;
+  var qty = DATA.reduce(function(a,o){return a+o.qty;},0);
+  var nCust = Object.keys(cust).length;
+  function card(t,v,s,pct){return '<div class="kpi"><div class="t">'+t+'</div><div class="v">'+v+'</div><div class="s">'+s+'</div><div class="bar"><i style="width:'+pct+'%"></i></div></div>';}
+  document.getElementById('kpis').innerHTML =
+    card('Total orders',total,'Orders received',100)
+   +card('Customers',nCust,'Unique customers',total?Math.round(nCust/total*100):0)
+   +card('Today',todayCount,'Orders today',total?Math.round(todayCount/total*100):0)
+   +card('In progress',pending,'Pending orders',total?Math.round(pending/total*100):0)
+   +card('Items',qty,'Total quantity booked',100);
+}
+
+// ---------- TABLE ----------
+function filtered(){
+  var q = val('search').toLowerCase();
+  var st = document.getElementById('stage').value;
+  var f = document.getElementById('dfrom').value, t = document.getElementById('dto').value;
+  return DATA.filter(function(o){
+    if (st!=='all' && String(o.step)!==st) return false;
+    if (f && o.receivedDate < f) return false;
+    if (t && o.receivedDate > t) return false;
+    if (q){
+      var s = [o.uid,o.customer,o.karigar,o.orderId,o.details,o.purity].join(' ').toLowerCase();
+      if (s.indexOf(q)===-1) return false;
+    }
+    return true;
+  });
+}
+
+function resetShow(){ SHOW = PAGE; render(); }
+function showMore(){ SHOW += PAGE; render(); }
+
+function render(){
+  renderKpis();
+  var tb = document.getElementById('tbody');
+  if (!LOADED){ tb.innerHTML='<tr><td colspan="8" class="empty">Loading...</td></tr>'; return; }
+  var list = filtered();
+  if (!list.length){ tb.innerHTML='<tr><td colspan="8" class="empty">No orders found.</td></tr>'; return; }
+  var now = Date.now(), cnt = Math.min(list.length, SHOW), h = '';
+  for (var n = 0; n < cnt; n++){
+    var o = list[n];
+    var late = !!(o.dueMs && o.dueMs < now);
+    var hold = ENFORCE_HOLD && o.step === 3 && o.dueMs > now;
+    var dots='';
+    for (var i=0;i<5;i++){
+      var s=i+2, cls='dot', txt=s;
+      if (o.prog[i]===1){cls+=' done';txt='&#10003;';}
+      else if (o.step===s){cls+=' cur';}
+      dots+='<span class="'+cls+'">'+txt+'</span>';
+    }
+    var plabel = o.step===0 ? 'Completed &#10003;' : esc(STEP_NAMES[o.step]);
+    var due = '&mdash;';
+    if (o.due) due = '<span class="'+(late?'late':'')+'">'+esc(o.due)+'</span>'+(late?'<br><span class="latetag">late</span>':'');
+    var act = '';
+    if (o.step !== 0){
+      if (SAVING[o.row]) act = '<button class="btn sm" disabled>Saving...</button>';
+      else if (hold) act = '<button class="btn sm" disabled title="Opens on '+esc(o.due)+'">'+BTN_NAMES[o.step]+'</button>';
+      else act = '<button class="btn sm" onclick="openStep('+o.row+')">'+BTN_NAMES[o.step]+'</button>';
+    }
+    var ini = esc(String(o.customer||'?').charAt(0).toUpperCase());
+    h += '<tr>'
+      +'<td class="uid">'+esc(o.uid)+'<div class="sub">'+esc(o.orderId)+'</div></td>'
+      +'<td>'+esc(o.received.split(' ')[0])+'<div class="sub">'+esc(o.received.split(' ')[1]||'')+'</div></td>'
+      +'<td><div class="cust"><span class="av">'+ini+'</span><b>'+esc(o.customer)+'</b></div></td>'
+      +'<td>'+esc(o.details||'-')+' <span class="pill">'+esc(o.qty)+' Pcs</span><div class="sub">'+esc(o.weight)+' | '+esc(o.purity)+'</div></td>'
+      +'<td>'+esc(o.karigar)+'</td>'
+      +'<td><div class="dots">'+dots+'</div><div class="plabel">'+plabel+'</div>'
+      +'<button class="btn light sm" style="margin-top:.35rem" onclick="openFollowups('+o.row+')">Follow-ups</button></td>'
+      +'<td>'+due+'</td>'
+      +'<td><div class="acts">'+act+'<button class="btn light sm" onclick="openView('+o.row+')">View</button></div></td>'
+      +'</tr>';
+  }
+  if (list.length > cnt) h += '<tr><td colspan="8" class="empty"><button class="btn light" onclick="showMore()">Show more ('+(list.length-cnt)+' left)</button></td></tr>';
+  tb.innerHTML = h;
+}
+
+function clearFilters(){
+  document.getElementById('search').value='';
+  document.getElementById('stage').value='all';
+  document.getElementById('dfrom').value='';
+  document.getElementById('dto').value='';
+  resetShow();
+}
+
+function find(row){ return DATA.filter(function(o){return o.row===row;})[0]; }
+
+// ---------- VIEW ----------
+function openView(row){
+  var o = find(row); if (!o) return;
+  function f(l, v){ var t = esc(v); return '<div><div class="vl">'+l+'</div><div class="vv">'+(t!==''?t:'&mdash;')+'</div></div>'; }
+  var h = '<div class="vgrid">'
+    + f('UID',o.uid) + f('Received',o.received)
+    + f('Customer',o.customer) + f('Order Id',o.orderId)
+    + f('Karigar',o.karigar) + f('Delivery Date',o.ddate)
+    + f('Details',o.details) + f('Quantity',o.qty)
+    + f('Weight',o.weight) + f('Length',o.length)
+    + f('Purity',o.purity) + f('Current step',o.step===0?'Completed':STEP_NAMES[o.step])
+    + '</div>';
+  if (o.photo) h += '<div style="margin-top:.6rem"><a href="'+esc(o.photo)+'" target="_blank">Open photo</a></div>';
+  (o.steps || []).forEach(function(s){
+    h += '<div class="vcard"><h4>Step '+s.s+' &mdash; '+esc(s.name)+'</h4><div class="vgrid">'
+      + f('Planned '+s.s, s.planned) + f('Actual '+s.s, s.actual)
+      + f('Status '+s.s, s.status) + f('Time delay', s.delay)
+      + (s.s===3 ? f('Follow-up date', s.followup) : '')
+      + f('Doer', s.doer)
+      + '</div></div>';
+  });
+  document.getElementById('viewInfo').innerHTML = h;
+  document.getElementById('viewOv').classList.add('show');
+}
+
+// ---------- STEP ACTION ----------
+function openStep(row){
+  var o = find(row); if (!o || SAVING[row]) return;
+  activeRow = o;
+  // Step 1 has its own form (O2D order details)
+  if (o.step === 1) { openO2DForm(o); return; }
+  document.getElementById('stepTitle').textContent = 'Step '+o.step+': '+STEP_NAMES[o.step];
+  document.getElementById('stepInfo').innerHTML = '<b>'+esc(o.uid)+'</b> | '+esc(o.customer)+' | '+esc(o.karigar)+'<br>Planned: '+esc(o.due);
+  var opts = '<option value="">Select status</option>';
+  if (o.step===3) opts += '<option>Done</option><option>Follow-up</option>';
+  else if (o.step===5) opts += '<option>Pass</option><option>Fail</option>';
+  else opts += '<option>Done</option>';
+  document.getElementById('stStatus').innerHTML = opts;
+  // Step 2 starts empty; Step 3 to 6 reuse the doer picked in Step 2 (can still be changed)
+  document.getElementById('stDoer').value = (o.step === 2) ? '' : (o.doer2 || '');
+  document.getElementById('stFd').value='';
+  document.getElementById('fdBox').classList.add('hidden');
+  document.getElementById('smsg').textContent='';
+  document.getElementById('stSave').disabled=false;
+  document.getElementById('stepOv').classList.add('show');
+}
+function onStatus(){
+  document.getElementById('fdBox').classList.toggle('hidden', document.getElementById('stStatus').value!=='Follow-up');
+}
+function closeStep(){ document.getElementById('stepOv').classList.remove('show'); }
+
+function saveStep(){
+  var msg = document.getElementById('smsg');
+  var payload = {
+    row: activeRow.row, step: activeRow.step,
+    status: val('stStatus'), doer: val('stDoer'), followupDate: document.getElementById('stFd').value
+  };
+  if (!payload.status || !payload.doer){ msg.style.color='#c0182d'; msg.textContent='Status and Doer name are required.'; return; }
+  if (payload.status === 'Follow-up' && !payload.followupDate){ msg.style.color='#c0182d'; msg.textContent='Please select the next follow-up date.'; return; }
+  var row = payload.row;
+  closeStep();                       // window closes at once, saving continues in the background
+  SAVING[row] = 1; render(); toast('Saving...');
+  google.script.run
+    .withSuccessHandler(function(r){
+      delete SAVING[row];
+      if (r && r.order) putOrder(r.order); else { render(); kick(0); }
+      toast('Saved');
+      if (r && r.needSync) runSync(row);
+    })
+    .withFailureHandler(function(e){
+      delete SAVING[row]; render(); kick(0);
+      toast((e && e.message) || 'Save failed', true);
+    })
+    .updateStep(payload);
+}
+
+// Step 5 Pass: O2D + IMS update runs in the background (user does not wait)
+function runSync(row){
+  google.script.run
+    .withSuccessHandler(function(){})
+    .withFailureHandler(function(e){ toast('O2D / IMS sync error: ' + ((e && e.message) || ''), true); })
+    .syncStep5({ row: row });
+}
+
+// ---------- FOLLOW-UPS LIST ----------
+function openFollowups(row){
+  var o = find(row); if (!o) return;
+  var box = document.getElementById('fuInfo');
+  document.getElementById('fuTitle').textContent = 'Follow-ups: ' + o.uid;
+  box.innerHTML = 'Loading...';
+  document.getElementById('fuOv').classList.add('show');
+  google.script.run
+    .withSuccessHandler(function(list){
+      if (!list || !list.length){ box.innerHTML = 'No follow-up taken yet.'; return; }
+      box.innerHTML = list.map(function(f, i){
+        return '<b>Follow-up ' + (i + 1) + '</b><br>Taken on: ' + esc(f.date)
+             + '<br>Doer: ' + esc(f.doer) + '<br>Next follow-up: ' + esc(f.next);
+      }).join('<hr style="border:none;border-top:1px solid rgba(91,26,50,.15);margin:.5rem 0">');
+    })
+    .withFailureHandler(function(e){ box.innerHTML = 'Error: ' + esc(e.message); })
+    .getFollowups(o.uid);
+}
+
+// ---------- NEW ORDER FORM ----------
+// Direct (manual) entry: O2D Order, Customer Name and Order Id are hidden
+function openForm(){
+  ['customer','karigar','orderId','weight','length','purity','qty','details','photos'].forEach(function(id){
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('o2dPick').innerHTML = '<option value="">Manual</option>';
+  // Unlock fields in case they were locked by the O2D form
+  ['customer','orderId','purity'].forEach(function(id){
+    document.getElementById(id).disabled = false;
+  });
+  ['boxO2d','boxCust','boxOid'].forEach(function(id){
+    document.getElementById(id).classList.add('hidden');
+  });
+  var ddm = document.getElementById('ddate');
+  ddm.type = 'date'; ddm.value = ''; ddm.disabled = false;      // direct form: date chunni hai
+  document.getElementById('boxDd').classList.remove('hidden');
+  document.getElementById('fmsg').textContent = '';
+  document.getElementById('submitBtn').disabled = false;
+  document.getElementById('formOv').classList.add('show');
+}
+
+// Step 1 from O2D: full form, prefilled with O2D data
+function openO2DForm(o){
+  ['karigar','weight','length','photos'].forEach(function(id){
+    document.getElementById(id).value = '';
+  });
+  // Purity comes from the order; add it to the list if it is not there
+  var pu = document.getElementById('purity');
+  if (o.purity && !Array.prototype.some.call(pu.options, function(op){ return op.value === String(o.purity); })) {
+    pu.add(new Option(o.purity, o.purity));
+  }
+  pu.value = o.purity || '';
+  document.getElementById('customer').value = o.customer || '';
+  document.getElementById('orderId').value = o.orderId || '';
+  var ddEl = document.getElementById('ddate'), ddBox = document.getElementById('boxDd');
+  if (ddEl) { ddEl.type = 'text'; ddEl.disabled = true; ddEl.value = o.ddate || ''; }   // Delivery Date from O2D (locked)
+  if (ddBox) ddBox.classList.remove('hidden');
+  // Customer Name and Order Id are locked, Purity stays editable
+  ['customer','orderId'].forEach(function(id){
+    document.getElementById(id).disabled = true;
+  });
+  document.getElementById('purity').disabled = false;
+  document.getElementById('details').value = o.details || '';
+  document.getElementById('qty').value = o.qty || '';
+  fetchWL();                                   // IMS se Weight + Length (SKU ke hisaab se)
+  // o2dPick holds the UID so Code.gs updates this same row (no duplicate)
+  document.getElementById('o2dPick').innerHTML = '<option value="'+esc(o.uid)+'">'+esc(o.uid)+'</option>';
+  document.getElementById('boxO2d').classList.add('hidden');
+  document.getElementById('boxCust').classList.remove('hidden');
+  document.getElementById('boxOid').classList.remove('hidden');
+  document.getElementById('fmsg').textContent = '';
+  document.getElementById('submitBtn').disabled = false;
+  document.getElementById('formOv').classList.add('show');
+}
+
+// IMS se Weight + Length: SKU = Ornaments Details ke aakhri bracket (...) ka text
+var WL = lsGet(LS_WL) || {}, WL_READY = false;
+function loadWL(){
+  google.script.run
+    .withSuccessHandler(function(m){ WL = m || {}; WL_READY = true; lsSet(LS_WL, WL); })
+    .withFailureHandler(function(){})
+    .getImsWLAll();
+}
+function fetchWL(){
+  var m = /\(([^()]+)\)\s*$/.exec(document.getElementById('details').value.trim());
+  var w = document.getElementById('weight'), l = document.getElementById('length');
+  if (!m) return;
+  var k = m[1].trim().toLowerCase();
+  if (WL[k]){ w.value = WL[k][0] || ''; l.value = WL[k][1] || ''; return; }   // turant, server nahi
+  if (WL_READY) return;                                                       // SKU IMS me hai hi nahi
+  try {
+    google.script.run
+      .withSuccessHandler(function(r){
+        if (r && r.found){ w.value = r.weight || ''; l.value = r.length || ''; }
+      })
+      .withFailureHandler(function(){})
+      .getImsWL(m[1].trim());
+  } catch (e) {}
+}
+
+function closeForm(){ document.getElementById('formOv').classList.remove('show'); }
+
+// Resize image on the client to keep the upload small
+function readImage(file){
+  return new Promise(function(resolve, reject){
+    var fr = new FileReader();
+    fr.onerror = function(){ reject(new Error('Photo read nahi hui: ' + file.name)); };
+    fr.onload = function(){
+      var img = new Image();
+      img.onerror = function(){ reject(new Error('Photo open nahi hui: ' + file.name)); };
+      img.onload = function(){
+        var max=1000, w=img.width, h=img.height;
+        if (w>max||h>max){ var r=Math.min(max/w,max/h); w=Math.round(w*r); h=Math.round(h*r); }
+        var cv=document.createElement('canvas'); cv.width=w; cv.height=h;
+        cv.getContext('2d').drawImage(img,0,0,w,h);
+        resolve({mime:'image/jpeg', base64: cv.toDataURL('image/jpeg',0.7).split(',')[1]});
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+
+async function submitOrder(){
+  var msg = document.getElementById('fmsg');
+  var data = { customer:val('customer'), karigar:val('karigar'), orderId:val('orderId'), weight:val('weight'),
+               length:val('length'), purity:val('purity'), qty:val('qty'), details:val('details'), photos:[] };
+  data.o2dUid = val('o2dPick');
+  data.ddate = document.getElementById('ddate').value;
+  if (!data.o2dUid && !data.ddate){ msg.style.color='#c0182d'; msg.textContent='Delivery date is required.'; return; }
+  if (!data.karigar){ msg.style.color='#c0182d'; msg.textContent='Karigar name is required.'; return; }
+  var btn = document.getElementById('submitBtn'); btn.disabled=true; msg.style.color='#3a1a2a'; msg.textContent='Submitting...';
+  try {
+    var files = Array.prototype.slice.call(document.getElementById('photos').files);
+    data.photos = await Promise.all(files.map(readImage));   // all photos in parallel
+  } catch (e) { msg.style.color='#c0182d'; msg.textContent = e.message; btn.disabled=false; return; }
+
+  var row = data.o2dUid && activeRow ? activeRow.row : 0;
+  closeForm();                                  // window closes at once, saving continues in the background
+  if (row){ SAVING[row] = 1; render(); }
+  toast('Saving...');
+  google.script.run
+    .withSuccessHandler(function(r){
+      if (row) delete SAVING[row];
+      ['customer','karigar','orderId','weight','length','purity','qty','details','photos'].forEach(function(id){document.getElementById(id).value='';});
+      btn.disabled=false;
+      if (r && r.order) putOrder(r.order); else { render(); kick(0); }
+      toast('Saved');
+    })
+    .withFailureHandler(function(e){
+      if (row){ delete SAVING[row]; render(); }
+      msg.style.color='#c0182d'; msg.textContent=(e && e.message) || 'Save failed'; btn.disabled=false;
+      document.getElementById('formOv').classList.add('show');   // fields are still filled: user can fix and retry
+      toast((e && e.message) || 'Save failed', true);
+    })
+    .submitOrder(data);
+}
+
+// ---------- DROPDOWNS (Karigar + Doer from sheet) ----------
+// custom suggest: select ya manually type
+var LISTS = { karigar: [], doer: [] };
+
+function attachSuggest(id, key){
+  var inp = document.getElementById(id);
+  var wrap = document.createElement('div'); wrap.className = 'sg';
+  inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+  var box = document.createElement('div'); box.className = 'sgl'; wrap.appendChild(box);
+
+  function show(){
+    if (LISTS.err && !LISTS.loaded){ box.innerHTML = '<div style="color:#c0182d">'+esc(LISTS.err)+'</div>'; box.style.display = 'block'; return; }
+    if (!LISTS.loaded){ box.innerHTML = '<div>Loading...</div>'; box.style.display = 'block'; return; }
+    var q = inp.value.trim().toLowerCase();
+    var items = LISTS[key].filter(function(v){ return !q || v.toLowerCase().indexOf(q) > -1; });
+    if (!items.length){ box.style.display = 'none'; return; }
+    box.innerHTML = items.map(function(v){ return '<div data-v="'+esc(v)+'">'+esc(v)+'</div>'; }).join('');
+    box.style.display = 'block';
+  }
+  inp.addEventListener('focus', show);
+  inp.addEventListener('click', show);
+  inp.addEventListener('input', show);
+  inp.addEventListener('blur', function(){ setTimeout(function(){ box.style.display = 'none'; }, 150); });
+  box.addEventListener('mousedown', function(e){
+    var v = e.target.getAttribute('data-v');
+    if (v !== null){ e.preventDefault(); inp.value = v; box.style.display = 'none'; }
+  });
+}
+
+function setLists(d){
+  if (!d) return;
+  LISTS.karigar = d.karigars || [];
+  LISTS.doer = d.doers || [];
+  LISTS.loaded = true; LISTS.err = '';
+  document.getElementById('karigar').placeholder = 'Select or type (' + LISTS.karigar.length + ' names)';
+  document.getElementById('s1Karigar').placeholder = 'Select or type (' + LISTS.karigar.length + ' names)';
+  document.getElementById('stDoer').placeholder = 'Select or type (' + LISTS.doer.length + ' names)';
+}
+
+function loadDropdowns(){
+  google.script.run
+    .withSuccessHandler(function(d){ setLists(d); lsSet(LS_DD, d); })
+    .withFailureHandler(function(e){
+      LISTS.err = 'Dropdown error: ' + e.message;
+      if (!LISTS.loaded) document.getElementById('karigar').placeholder = 'ERROR: ' + e.message;
+    })
+    .getDropdowns();
+}
+
+// ---------- START ----------
+attachSuggest('karigar', 'karigar');
+attachSuggest('s1Karigar', 'karigar');
+attachSuggest('stDoer', 'doer');
+document.getElementById('details').addEventListener('change', fetchWL);
+
+// First paint comes from the data embedded in the page / saved in the browser: no waiting for the server
+(function init(){
+  var best = null;
+  [ (typeof BOOT !== 'undefined' ? BOOT : null), lsGet(LS_BOARD) ].forEach(function(p){
+    if (p && p.data && (!best || (p.t || 0) > (best.t || 0))) best = p;
+  });
+  if (best) applyPayload(best); else render();
+  setLists((typeof BOOT_DD !== 'undefined' && BOOT_DD) || lsGet(LS_DD));
+})();
+
+poll();            // asks the server at once for anything newer
+loadDropdowns();
+loadWL();
+setInterval(loadWL, 300000);   // IMS ka data har 5 minute me naya
+setInterval(render, 60000);    // "late" tags update
+</script>
+</body>
+</html>
